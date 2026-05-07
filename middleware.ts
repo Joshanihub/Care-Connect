@@ -6,7 +6,7 @@ import { SECURITY_CONFIG, maskSensitiveData } from '@/lib/security/security-conf
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
   const pathname = req.nextUrl.pathname
-  const clientIP = req.ip || req.headers.get('x-forwarded-for') || 'unknown'
+  const clientIP = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown'
 
   // Add security headers
   res.headers.set('X-Content-Type-Options', 'nosniff')
