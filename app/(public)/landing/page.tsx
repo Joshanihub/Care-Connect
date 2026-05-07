@@ -1,249 +1,275 @@
 'use client'
 
 import Link from 'next/link'
+import { motion, type Variants } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { toast } from '@/hooks/use-toast'
-import { Stethoscope, Users, Calendar, Shield, Star, ArrowRight, CheckCircle, Heart, Brain, Activity } from 'lucide-react'
+import { 
+  Stethoscope, 
+  Users, 
+  Calendar, 
+  Shield, 
+  Star, 
+  ArrowRight, 
+  CheckCircle, 
+  Heart, 
+  Brain, 
+  Activity,
+  Zap,
+  Lock,
+  Globe
+} from 'lucide-react'
 
 export default function LandingPage() {
+  const containerVariants: Variants = {
+    hidden: { opacity: 0 },
+    visible: {
+      opacity: 1,
+      transition: {
+        staggerChildren: 0.1
+      }
+    }
+  }
+
+  const itemVariants: Variants = {
+    hidden: { y: 20, opacity: 0 },
+    visible: {
+      y: 0,
+      opacity: 1,
+      transition: {
+        type: 'spring',
+        stiffness: 100
+      }
+    }
+  }
+
   return (
-    <div className="min-h-screen">
-      {/* Hero Section */}
-      <section className="relative bg-gradient-to-br from-blue-50 via-white to-indigo-50 py-20">
-        <div className="container mx-auto px-4">
-          <div className="grid lg:grid-cols-2 gap-12 items-center">
-            <div>
-              <div className="flex items-center gap-2 mb-6">
-                <Stethoscope className="h-8 w-8 text-blue-600" />
-                <h1 className="text-4xl font-bold">CareConnect</h1>
-              </div>
-              <h2 className="text-5xl font-bold text-gray-900 mb-6">
-                Healthcare, Finally Intelligent.
-              </h2>
-              <p className="text-xl text-gray-600 mb-8">
-                CareConnect connects patients, doctors, and clinics in a seamless AI-powered ecosystem. 
-                Experience the future of healthcare management.
-              </p>
-              <div className="flex gap-4 mb-8">
-                <Link href="/login">
-                  <Button size="lg" className="px-8">
-                    Start Free Trial
-                    <ArrowRight className="ml-2 h-4 w-4" />
-                  </Button>
-                </Link>
-                <Button variant="outline" size="lg" className="px-8" onClick={() => toast({ title: 'Demo', description: 'Interactive demo preview loading...' })}>
-                  Watch Demo
-                </Button>
-              </div>
-              <div className="flex gap-8 text-sm text-gray-600">
-                <div className="flex items-center gap-2">
-                  <Shield className="h-4 w-4 text-green-600" />
-                  <span>HIPAA Compliant</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Users className="h-4 w-4 text-blue-600" />
-                  <span>500+ Clinics</span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Star className="h-4 w-4 text-yellow-500" />
-                  <span>1M+ Appointments</span>
-                </div>
-              </div>
+    <div className="min-h-screen bg-background">
+      {/* Navigation */}
+      <nav className="fixed top-0 z-50 w-full border-b bg-background/80 backdrop-blur-md">
+        <div className="container mx-auto flex h-16 items-center justify-between px-4">
+          <div className="flex items-center gap-2">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
+              <Stethoscope className="h-6 w-6 text-primary-foreground" />
             </div>
-            <div className="relative">
-              <div className="bg-white rounded-2xl shadow-2xl p-8 border border-gray-100">
-                <div className="aspect-video bg-gradient-to-br from-blue-100 to-indigo-100 rounded-lg flex items-center justify-center">
-                  <div className="text-center">
-                    <Calendar className="h-16 w-16 text-blue-600 mx-auto mb-4" />
-                    <p className="text-gray-600">Live Demo Preview</p>
-                    <p className="text-sm text-gray-500 mt-2">Interactive appointment booking</p>
-                  </div>
-                </div>
-              </div>
-            </div>
+            <span className="text-xl font-bold tracking-tight">CareConnect</span>
           </div>
+          <div className="hidden items-center gap-8 md:flex">
+            <Link href="#features" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Features</Link>
+            <Link href="#how-it-works" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">How it Works</Link>
+            <Link href="#security" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Security</Link>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link href="/login" className="text-sm font-medium hover:text-primary transition-colors">Login</Link>
+            <Link href="/register">
+              <Button size="sm" className="rounded-full px-6">Get Started</Button>
+            </Link>
+          </div>
+        </div>
+      </nav>
+
+      {/* Hero Section */}
+      <section className="relative overflow-hidden pt-32 pb-20 lg:pt-48 lg:pb-32">
+        <div className="absolute inset-0 -z-10 bg-[radial-gradient(45%_45%_at_50%_50%,var(--color-primary)_0%,transparent_100%)] opacity-[0.03]" />
+        <div className="container mx-auto px-4">
+          <motion.div 
+            initial="hidden"
+            animate="visible"
+            variants={containerVariants}
+            className="text-center"
+          >
+            <motion.div variants={itemVariants} className="inline-flex items-center gap-2 rounded-full border bg-muted/50 px-4 py-1.5 text-sm font-medium text-primary">
+              <Zap className="h-4 w-4" />
+              <span>Next-Gen Healthcare Management</span>
+            </motion.div>
+            
+            <motion.h1 variants={itemVariants} className="mt-8 text-5xl font-extrabold tracking-tight sm:text-7xl lg:text-8xl">
+              Healthcare, <br />
+              <span className="bg-gradient-to-r from-primary via-accent to-primary bg-clip-text text-transparent">Finally Intelligent.</span>
+            </motion.h1>
+            
+            <motion.p variants={itemVariants} className="mx-auto mt-8 max-w-2xl text-xl text-muted-foreground sm:text-2xl">
+              CareConnect connects patients, doctors, and clinics in a seamless AI-powered ecosystem. 
+              Designed for clinical precision and patient comfort.
+            </motion.p>
+            
+            <motion.div variants={itemVariants} className="mt-12 flex flex-col items-center justify-center gap-4 sm:flex-row">
+              <Link href="/register">
+                <Button size="lg" className="h-14 rounded-full px-10 text-lg shadow-xl shadow-primary/20 transition-all hover:scale-105 active:scale-95">
+                  Start Free Trial
+                  <ArrowRight className="ml-2 h-5 w-5" />
+                </Button>
+              </Link>
+              <Button 
+                variant="outline" 
+                size="lg" 
+                className="h-14 rounded-full px-10 text-lg transition-all hover:bg-muted"
+                onClick={() => toast({ title: 'Experience the Future', description: 'Interactive demo is initializing...' })}
+              >
+                Watch Product Tour
+              </Button>
+            </motion.div>
+
+            <motion.div variants={itemVariants} className="mt-16 grid grid-cols-2 gap-4 text-sm font-medium text-muted-foreground sm:flex sm:justify-center sm:gap-12">
+              <div className="flex items-center gap-2">
+                <Shield className="h-5 w-5 text-accent" />
+                <span>HIPAA Compliant</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Lock className="h-5 w-5 text-accent" />
+                <span>Enterprise Security</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Globe className="h-5 w-5 text-accent" />
+                <span>Global Standards</span>
+              </div>
+            </motion.div>
+          </motion.div>
+
+          <motion.div 
+            initial={{ opacity: 0, y: 40 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ delay: 0.6, duration: 0.8 }}
+            className="mt-20 relative mx-auto max-w-6xl"
+          >
+            <div className="glass-card rounded-3xl p-4 overflow-hidden">
+              <div className="aspect-[16/9] w-full rounded-2xl bg-gradient-to-br from-muted/50 to-muted flex items-center justify-center relative group overflow-hidden">
+                <div className="absolute inset-0 bg-[url('https://images.unsplash.com/photo-1576091160550-2173dba999ef?q=80&w=2070&auto=format&fit=crop')] bg-cover bg-center opacity-40 mix-blend-overlay group-hover:scale-105 transition-transform duration-700" />
+                <div className="relative z-10 text-center">
+                  <div className="mx-auto mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-primary/10 backdrop-blur-xl border border-primary/20 text-primary animate-pulse">
+                    <Activity className="h-10 w-10" />
+                  </div>
+                  <h3 className="text-2xl font-bold">Interactive Platform Preview</h3>
+                  <p className="mt-2 text-muted-foreground">See how CareConnect automates clinical workflows</p>
+                </div>
+              </div>
+            </div>
+          </motion.div>
         </div>
       </section>
 
       {/* Features Section */}
-      <section className="py-20 bg-white">
+      <section id="features" className="py-24 lg:py-32">
         <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">Powerful Features for Modern Healthcare</h2>
-            <p className="text-xl text-gray-600">Everything you need to run your healthcare practice efficiently</p>
+          <div className="mb-20 text-center">
+            <h2 className="text-4xl font-bold tracking-tight sm:text-5xl">Built for the Next Decade</h2>
+            <p className="mt-4 text-xl text-muted-foreground">Every feature is engineered for clinical accuracy and ease of use.</p>
           </div>
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-8">
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Brain className="h-12 w-12 text-blue-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">AI-Powered Diagnosis</h3>
-                <p className="text-gray-600">Intelligent symptom checking and clinical decision support powered by advanced AI.</p>
-              </CardContent>
-            </Card>
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Users className="h-12 w-12 text-green-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">Telemedicine</h3>
-                <p className="text-gray-600">HD video consultations with screen sharing and virtual waiting rooms.</p>
-              </CardContent>
-            </Card>
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Calendar className="h-12 w-12 text-purple-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">Smart Scheduling</h3>
-                <p className="text-gray-600">AI-optimized appointment booking with automatic wait time predictions.</p>
-              </CardContent>
-            </Card>
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Heart className="h-12 w-12 text-red-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">Electronic Health Records</h3>
-                <p className="text-gray-600">Comprehensive patient records with real-time updates and secure sharing.</p>
-              </CardContent>
-            </Card>
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Activity className="h-12 w-12 text-orange-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">Analytics & Insights</h3>
-                <p className="text-gray-600">Advanced analytics for patient outcomes and practice performance.</p>
-              </CardContent>
-            </Card>
-            <Card className="p-6 hover:shadow-lg transition-shadow">
-              <CardContent className="pt-6">
-                <Shield className="h-12 w-12 text-indigo-600 mb-4" />
-                <h3 className="text-xl font-semibold mb-2">HIPAA Compliance</h3>
-                <p className="text-gray-600">Enterprise-grade security with full HIPAA compliance and audit trails.</p>
-              </CardContent>
-            </Card>
-          </div>
-        </div>
-      </section>
-
-      {/* How It Works */}
-      <section className="py-20 bg-gray-50">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">How It Works</h2>
-            <p className="text-xl text-gray-600">Get started in minutes, not months</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            <div className="text-center">
-              <div className="bg-blue-600 text-white rounded-full w-16 h-16 flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                1
-              </div>
-              <h3 className="text-xl font-semibold mb-2">Sign Up & Configure</h3>
-              <p className="text-gray-600">Create your account and set up your clinic profile in minutes.</p>
-            </div>
-            <div className="text-center">
-              <div className="bg-green-600 text-white rounded-full w-16 h-16 flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                2
-              </div>
-              <h3 className="text-xl font-semibold mb-2">Invite Your Team</h3>
-              <p className="text-gray-600">Add doctors, staff, and configure roles and permissions.</p>
-            </div>
-            <div className="text-center">
-              <div className="bg-purple-600 text-white rounded-full w-16 h-16 flex items-center justify-center text-2xl font-bold mx-auto mb-4">
-                3
-              </div>
-              <h3 className="text-xl font-semibold mb-2">Start Booking</h3>
-              <p className="text-gray-600">Begin accepting appointments and managing patients seamlessly.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Testimonials */}
-      <section className="py-20 bg-white">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-16">
-            <h2 className="text-4xl font-bold mb-4">Trusted by Healthcare Professionals</h2>
-            <p className="text-xl text-gray-600">See what our customers have to say</p>
-          </div>
-          <div className="grid md:grid-cols-3 gap-8">
-            <Card className="p-6">
-              <CardContent className="pt-6">
-                <div className="flex mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 text-yellow-500 fill-current" />
-                  ))}
-                </div>
-                <p className="text-gray-600 mb-4">
-                  "CareConnect transformed our practice. We reduced wait times by 60% and patient satisfaction is at an all-time high."
-                </p>
-                <div>
-                  <p className="font-semibold">Dr. Sarah Johnson</p>
-                  <p className="text-sm text-gray-500">Medical Director, City Health Clinic</p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="p-6">
-              <CardContent className="pt-6">
-                <div className="flex mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 text-yellow-500 fill-current" />
-                  ))}
-                </div>
-                <p className="text-gray-600 mb-4">
-                  "The AI features are incredible. It helps us triage patients more effectively and has improved our diagnostic accuracy."
-                </p>
-                <div>
-                  <p className="font-semibold">Dr. Michael Chen</p>
-                  <p className="text-sm text-gray-500">Pediatrician, Children's Hospital</p>
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="p-6">
-              <CardContent className="pt-6">
-                <div className="flex mb-4">
-                  {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 text-yellow-500 fill-current" />
-                  ))}
-                </div>
-                <p className="text-gray-600 mb-4">
-                  "Finally, a healthcare platform that understands what clinics actually need. It's intuitive and powerful."
-                </p>
-                <div>
-                  <p className="font-semibold">Emily Davis</p>
-                  <p className="text-sm text-gray-500">Clinic Manager, Wellness Center</p>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+            <FeatureCard 
+              icon={<Brain className="h-8 w-8" />}
+              title="AI Clinical Insights"
+              description="Intelligent symptom triage and predictive diagnostics powered by specialized medical AI models."
+              delay={0.1}
+            />
+            <FeatureCard 
+              icon={<Users className="h-8 w-8" />}
+              title="HD Telemedicine"
+              description="Zero-latency video consultations with integrated vital sign monitoring and instant charting."
+              delay={0.2}
+            />
+            <FeatureCard 
+              icon={<Calendar className="h-8 w-8" />}
+              title="Smart Scheduling"
+              description="Self-optimizing calendars that reduce patient wait times by 40% using machine learning."
+              delay={0.3}
+            />
+            <FeatureCard 
+              icon={<Heart className="h-8 w-8" />}
+              title="Unified Patient Records"
+              description="A single source of truth for patient history, accessible across the entire care network securely."
+              delay={0.4}
+            />
+            <FeatureCard 
+              icon={<Activity className="h-8 w-8" />}
+              title="Real-time Analytics"
+              description="Deep visibility into clinical outcomes and operational performance with executive dashboards."
+              delay={0.5}
+            />
+            <FeatureCard 
+              icon={<Shield className="h-8 w-8" />}
+              title="Advanced Compliance"
+              description="Multi-layered encryption and RLS-backed isolation ensuring 100% HIPAA and GDPR compliance."
+              delay={0.6}
+            />
           </div>
         </div>
       </section>
 
       {/* CTA Section */}
-      <section className="py-20 bg-blue-600">
-        <div className="container mx-auto px-4 text-center">
-          <h2 className="text-4xl font-bold text-white mb-4">
-            Ready to Transform Your Healthcare Practice?
-          </h2>
-          <p className="text-xl text-blue-100 mb-8">
-            Join thousands of healthcare professionals using CareConnect
-          </p>
-          <Link href="/login">
-            <Button size="lg" variant="secondary" className="px-8">
-              Start Your Free Trial
-              <ArrowRight className="ml-2 h-4 w-4" />
-            </Button>
-          </Link>
-          <div className="flex justify-center gap-8 mt-8 text-blue-100">
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4" />
-              <span>No credit card required</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4" />
-              <span>14-day free trial</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle className="h-4 w-4" />
-              <span>Cancel anytime</span>
+      <section className="relative overflow-hidden py-24 lg:py-32">
+        <div className="container mx-auto px-4 relative z-10">
+          <div className="glass-card flex flex-col items-center justify-center rounded-[3rem] bg-primary/5 p-12 text-center border-primary/20 lg:p-24">
+            <h2 className="text-4xl font-bold tracking-tight sm:text-6xl">
+              Ready to redefine <br />
+              <span className="text-primary">your clinical experience?</span>
+            </h2>
+            <p className="mx-auto mt-6 max-w-xl text-lg text-muted-foreground sm:text-xl">
+              Join thousands of healthcare professionals who trust CareConnect to power their daily operations.
+            </p>
+            <div className="mt-12 flex flex-col items-center gap-6 sm:flex-row">
+              <Link href="/register">
+                <Button size="lg" className="h-14 rounded-full px-12 text-lg shadow-xl shadow-primary/30">
+                  Join CareConnect Today
+                </Button>
+              </Link>
+              <div className="flex -space-x-4">
+                {[1,2,3,4].map(i => (
+                  <div key={i} className="h-12 w-12 rounded-full border-4 border-background bg-muted overflow-hidden">
+                    <img src={`https://api.dicebear.com/7.x/avataaars/svg?seed=${i}`} alt="user" />
+                  </div>
+                ))}
+                <div className="flex h-12 items-center justify-center rounded-full bg-muted px-4 text-xs font-bold border-4 border-background">
+                  +1.2k Providers
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </section>
+
+      {/* Footer */}
+      <footer className="border-t py-12">
+        <div className="container mx-auto px-4">
+          <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
+                <Stethoscope className="h-5 w-5 text-primary-foreground" />
+              </div>
+              <span className="font-bold">CareConnect</span>
+            </div>
+            <p className="text-sm text-muted-foreground">© 2026 CareConnect Inc. Built with clinical precision.</p>
+            <div className="flex items-center gap-6">
+              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">Privacy Policy</Link>
+              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">Terms of Service</Link>
+              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">HIPAA Statement</Link>
+            </div>
+          </div>
+        </div>
+      </footer>
     </div>
   )
 }
+
+function FeatureCard({ icon, title, description, delay }: { icon: React.ReactNode, title: string, description: string, delay: number }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: 20 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true }}
+      transition={{ delay, duration: 0.5 }}
+    >
+      <Card className="h-full border-none bg-muted/50 transition-all hover:bg-muted hover:shadow-lg hover:-translate-y-1">
+        <CardContent className="p-8">
+          <div className="mb-6 flex h-14 w-14 items-center justify-center rounded-2xl bg-background text-primary shadow-sm">
+            {icon}
+          </div>
+          <h3 className="mb-3 text-xl font-bold">{title}</h3>
+          <p className="text-muted-foreground leading-relaxed">{description}</p>
+        </CardContent>
+      </Card>
+    </motion.div>
+  )
+}
+

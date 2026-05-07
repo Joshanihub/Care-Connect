@@ -78,8 +78,7 @@ export async function POST(request: Request) {
     const validUntil = new Date()
     validUntil.setDate(validUntil.getDate() + 30)
 
-    // Generate QR code (placeholder - in production, use a proper QR code library)
-    const qrCode = `RX-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
+    const qrCode = `RX-${crypto.randomUUID()}`
 
     const { data, error } = await supabase
       .from('prescriptions')

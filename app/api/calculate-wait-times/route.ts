@@ -24,7 +24,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error.message }, { status: 400 })
   }
 
-  const waitTimes = (data || []).map((appointment, index) => ({
+  const waitTimes = (data || []).map((appointment: any, index: number) => ({
     appointmentId: appointment.id,
     estimatedWaitMinutes: index * (appointment.duration_minutes || 30),
   }))

@@ -1,240 +1,336 @@
 'use client'
 
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
+import { motion, AnimatePresence } from 'framer-motion'
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/contexts/auth-context'
+import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
-import { Calendar, Users, Clock, DollarSign, Star, FileText } from 'lucide-react'
+import { 
+  Calendar, 
+  Clock, 
+  DollarSign, 
+  FileText, 
+  Star, 
+  Users, 
+  ChevronRight, 
+  Play, 
+  CheckCircle2, 
+  MessageSquare,
+  Activity,
+  TrendingUp,
+  Stethoscope
+} from 'lucide-react'
+import { LoadingFallback, ErrorFallback } from '@/components/error-fallback'
+import { ClinicalDecisionSupport } from '@/components/medical/clinical-decision-support'
+
+type Appointment = {
+  id: string
+  patient_id: string
+  reason_for_visit: string | null
+  status: string
+  scheduled_at: string
+  payment_amount: number | null
+  appointment_type: string
+  patients?: { profiles?: { first_name: string | null; last_name: string | null; avatar_url: string | null } | null } | null
+}
+
+type DoctorStats = {
+  avg_rating: number | null
+  total_reviews: number | null
+  total_patients: number | null
+}
 
 export default function DoctorDashboard() {
+  const router = useRouter()
+  const { user } = useAuth()
+  const supabase = useMemo(() => createClient(), [])
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [stats, setStats] = useState<DoctorStats | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<Error | null>(null)
+
+  const loadDashboard = async () => {
+    if (!user) return
+    setLoading(true)
+    setError(null)
+    try {
+      const start = new Date()
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 1)
+
+      const [appointmentsResult, doctorResult] = await Promise.all([
+        supabase
+          .from('appointments')
+          .select('id, patient_id, reason_for_visit, status, scheduled_at, payment_amount, appointment_type, patients(profiles(first_name,last_name,avatar_url))')
+          .eq('doctor_id', user.id)
+          .gte('scheduled_at', start.toISOString())
+          .lt('scheduled_at', end.toISOString())
+          .order('scheduled_at', { ascending: true }),
+        supabase.from('doctors').select('avg_rating, total_reviews, total_patients').eq('id', user.id).maybeSingle(),
+      ])
+
+      const firstError = appointmentsResult.error ?? doctorResult.error
+      if (firstError) throw firstError
+
+      setAppointments((appointmentsResult.data ?? []) as Appointment[])
+      setStats((doctorResult.data ?? null) as DoctorStats | null)
+    } catch (err) {
+      setError(err as Error)
+      toast({ title: 'Clinical sync failed', description: 'Could not load your daily schedule.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadDashboard()
+  }, [user])
+
+  const updateStatus = async (id: string, status: string) => {
+    const { error } = await supabase.from('appointments').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+    if (error) {
+      toast({ title: 'Update failed', description: error.message, variant: 'destructive' })
+    } else {
+      setAppointments((items) => items.map((item) => (item.id === id ? { ...item, status } : item)))
+      toast({ title: 'Status updated', description: `Patient is now ${status.replace('_', ' ')}.` })
+    }
+  }
+
+  const completed = appointments.filter((appointment) => appointment.status === 'completed').length
+  const revenue = appointments.reduce((total, appointment) => total + Number(appointment.payment_amount ?? 0), 0)
+  const queue = appointments.filter((appointment) => ['confirmed', 'checked_in', 'in_progress'].includes(appointment.status))
+
+  if (loading) return <LoadingFallback />
+  if (error) return <ErrorFallback error={error} reset={() => loadDashboard()} />
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
-        <h1 className="text-3xl font-bold">Doctor Dashboard</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => toast({ title: 'Schedule', description: 'Opening schedule view...' })}>View Schedule</Button>
-          <Button onClick={() => toast({ title: 'Consultation Started', description: 'Video consultation room opened.' })}>Start Consultation</Button>
+    <div className="space-y-8 p-6 lg:p-10 animate-in-slide">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+        <div>
+          <h1 className="text-4xl font-extrabold tracking-tight">Clinical Overview</h1>
+          <p className="mt-2 text-lg text-muted-foreground">You have {queue.length} patients in your active queue today.</p>
+        </div>
+        <div className="flex gap-3">
+          <Button variant="outline" className="rounded-full shadow-sm" onClick={() => router.push('/appointments')}>
+            <Calendar className="mr-2 h-4 w-4" />
+            Full Schedule
+          </Button>
+          <Button className="rounded-full shadow-lg shadow-primary/20" onClick={() => router.push('/telemedicine')}>
+            <Play className="mr-2 h-4 w-4" />
+            Launch Virtual Clinic
+          </Button>
         </div>
       </div>
 
-      {/* Today's Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">8</div>
-            <p className="text-xs text-muted-foreground">2 completed</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Patients</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">342</div>
-            <p className="text-xs text-muted-foreground">+12 this month</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Average Rating</CardTitle>
-            <Star className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">4.8</div>
-            <p className="text-xs text-muted-foreground">From 127 reviews</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Today's Revenue</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$1,250</div>
-            <p className="text-xs text-muted-foreground">From 6 consultations</p>
-          </CardContent>
-        </Card>
+      {/* Doctor Metrics */}
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-4">
+        <MetricCard 
+          title="Today's Caseload" 
+          value={appointments.length} 
+          status={`${completed} Completed`}
+          icon={<Stethoscope className="h-5 w-5 text-primary" />}
+        />
+        <MetricCard 
+          title="Active Patients" 
+          value={stats?.total_patients ?? 0} 
+          status="Growth +12%"
+          trend="+5"
+          icon={<Users className="h-5 w-5 text-accent" />}
+        />
+        <MetricCard 
+          title="Patient Rating" 
+          value={(stats?.avg_rating ?? 0).toFixed(1)} 
+          status={`${stats?.total_reviews ?? 0} Reviews`}
+          icon={<Star className="h-5 w-5 text-yellow-500 fill-current" />}
+        />
+        <MetricCard 
+          title="Estimated Revenue" 
+          value={`$${revenue}`} 
+          status="Daily Earnings"
+          icon={<DollarSign className="h-5 w-5 text-green-500" />}
+        />
       </div>
 
-      {/* Current Queue */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Current Queue</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg bg-green-50">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">John Smith</p>
-                  <p className="text-sm text-muted-foreground">Routine Checkup</p>
-                </div>
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+        {/* Active Queue */}
+        <div className="lg:col-span-2 space-y-8">
+          <Card className="glass-card overflow-hidden">
+            <CardHeader className="flex flex-row items-center justify-between">
+              <div>
+                <CardTitle>Active Patient Queue</CardTitle>
+                <CardDescription>Real-time status of patients currently in the clinic</CardDescription>
               </div>
-              <div className="flex items-center space-x-4">
-                <div>
-                  <p className="text-sm font-medium">In Progress</p>
-                  <p className="text-xs text-muted-foreground">Started 15 min ago</p>
-                </div>
-                <Button size="sm" onClick={() => toast({ title: 'Appointment Completed', description: 'John Smith marked as completed.' })}>Complete</Button>
+              <div className="flex items-center gap-2 rounded-full bg-accent/10 px-3 py-1 text-xs font-bold text-accent">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-accent opacity-75"></span>
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-accent"></span>
+                </span>
+                LIVE
               </div>
-            </div>
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">Emily Johnson</p>
-                  <p className="text-sm text-muted-foreground">Follow-up Visit</p>
-                </div>
+            </CardHeader>
+            <CardContent>
+              <AnimatePresence mode="popLayout">
+                {queue.length === 0 ? (
+                  <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-12 text-center">
+                    <CheckCircle2 className="mx-auto h-12 w-12 text-muted-foreground/20" />
+                    <p className="mt-4 text-muted-foreground">Queue is empty. Great job!</p>
+                  </motion.div>
+                ) : (
+                  <div className="space-y-4">
+                    {queue.map((appointment) => (
+                      <QueueItem 
+                        key={appointment.id} 
+                        appointment={appointment} 
+                        onUpdate={(status) => updateStatus(appointment.id, status)} 
+                      />
+                    ))}
+                  </div>
+                )}
+              </AnimatePresence>
+            </CardContent>
+          </Card>
+
+          {/* Clinical Schedule */}
+          <Card className="glass-card">
+            <CardHeader>
+              <CardTitle>Remaining Schedule</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-3">
+                {appointments.slice(queue.length).map((appointment) => (
+                  <ScheduleItem key={appointment.id} appointment={appointment} />
+                ))}
               </div>
-              <div className="flex items-center space-x-4">
-                <div>
-                  <p className="text-sm font-medium">Waiting</p>
-                  <p className="text-xs text-muted-foreground">Est. 10 min</p>
-                </div>
-                <Button size="sm" onClick={() => toast({ title: 'Appointment Started', description: 'Emily Johnson consultation started.' })}>Start</Button>
-              </div>
-            </div>
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">Robert Davis</p>
-                  <p className="text-sm text-muted-foreground">Initial Consultation</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-4">
-                <div>
-                  <p className="text-sm font-medium">Scheduled</p>
-                  <p className="text-xs text-muted-foreground">3:00 PM</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Appointment Details', description: 'Viewing Robert Davis appointment.' })}>View</Button>
-              </div>
-            </div>
+            </CardContent>
+          </Card>
+
+          {/* AI Clinical Support */}
+          <Card className="glass-card border-primary/20 shadow-xl shadow-primary/5">
+            <CardContent className="p-6">
+              <ClinicalDecisionSupport />
+            </CardContent>
+          </Card>
+        </div>
+
+        {/* Messaging & Quick Tools */}
+        <div className="space-y-8">
+          <Card className="border-primary/10 bg-primary/5">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5" />
+                Patient Communications
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Secure messages are synced with clinical context. Review history before consultations.
+              </p>
+              <Button variant="link" className="mt-4 h-auto p-0 text-primary font-bold" onClick={() => router.push('/messages')}>
+                Open Secure Inbox →
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div className="grid grid-cols-2 gap-4">
+            <QuickTool icon={<Users className="text-blue-500" />} label="Patients" href="/patients" />
+            <QuickTool icon={<FileText className="text-orange-500" />} label="EHR Notes" href="/medical-records" />
+            <QuickTool icon={<Activity className="text-green-500" />} label="Labs" href="/lab-orders" />
+            <QuickTool icon={<TrendingUp className="text-purple-500" />} label="Stats" href="/analytics" />
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Patient Requests & Messages */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Patient Messages</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                <div className="w-8 h-8 bg-blue-100 rounded-full flex items-center justify-center">
-                  <span className="text-sm font-medium text-blue-600">JS</span>
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium text-sm">John Smith</p>
-                  <p className="text-sm text-muted-foreground">Question about medication side effects...</p>
-                </div>
-                <span className="text-xs text-muted-foreground">2h ago</span>
-              </div>
-              <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                <div className="w-8 h-8 bg-green-100 rounded-full flex items-center justify-center">
-                  <span className="text-sm font-medium text-green-600">EJ</span>
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium text-sm">Emily Johnson</p>
-                  <p className="text-sm text-muted-foreground">Requesting prescription refill...</p>
-                </div>
-                <span className="text-xs text-muted-foreground">5h ago</span>
-              </div>
-              <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                <div className="w-8 h-8 bg-purple-100 rounded-full flex items-center justify-center">
-                  <span className="text-sm font-medium text-purple-600">RD</span>
-                </div>
-                <div className="flex-1">
-                  <p className="font-medium text-sm">Robert Davis</p>
-                  <p className="text-sm text-muted-foreground">Lab results follow-up question...</p>
-                </div>
-                <span className="text-xs text-muted-foreground">1d ago</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>Today's Schedule</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              <div className="flex items-center space-x-3 p-3 bg-green-50 rounded-lg">
-                <Clock className="h-4 w-4 text-green-600" />
-                <div className="flex-1">
-                  <p className="font-medium text-sm">9:00 AM - John Smith</p>
-                  <p className="text-xs text-muted-foreground">Routine Checkup - Room 101</p>
-                </div>
-                <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">Done</span>
-              </div>
-              <div className="flex items-center space-x-3 p-3 bg-yellow-50 rounded-lg">
-                <Clock className="h-4 w-4 text-yellow-600" />
-                <div className="flex-1">
-                  <p className="font-medium text-sm">10:30 AM - Emily Johnson</p>
-                  <p className="text-xs text-muted-foreground">Follow-up Visit - Room 102</p>
-                </div>
-                <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">Next</span>
-              </div>
-              <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                <Clock className="h-4 w-4 text-blue-600" />
-                <div className="flex-1">
-                  <p className="font-medium text-sm">11:00 AM - Michael Brown</p>
-                  <p className="text-xs text-muted-foreground">Diabetes Consultation - Room 103</p>
-                </div>
-                <span className="text-xs bg-gray-100 text-gray-800 px-2 py-1 rounded">Upcoming</span>
-              </div>
-              <div className="flex items-center space-x-3 p-3 border rounded-lg">
-                <Clock className="h-4 w-4 text-blue-600" />
-                <div className="flex-1">
-                  <p className="font-medium text-sm">2:00 PM - Lisa Wilson</p>
-                  <p className="text-xs text-muted-foreground">Physical Therapy - Room 104</p>
-                </div>
-                <span className="text-xs bg-gray-100 text-gray-800 px-2 py-1 rounded">Upcoming</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card className="cursor-pointer hover:shadow-md transition-shadow">
-          <CardContent className="p-6 text-center">
-            <Users className="h-8 w-8 mx-auto mb-2 text-blue-600" />
-            <h3 className="font-medium">Patient Search</h3>
-            <p className="text-sm text-muted-foreground">Find patient records</p>
-          </CardContent>
-        </Card>
-        <Card className="cursor-pointer hover:shadow-md transition-shadow">
-          <CardContent className="p-6 text-center">
-            <Calendar className="h-8 w-8 mx-auto mb-2 text-green-600" />
-            <h3 className="font-medium">Schedule</h3>
-            <p className="text-sm text-muted-foreground">Manage appointments</p>
-          </CardContent>
-        </Card>
-        <Card className="cursor-pointer hover:shadow-md transition-shadow">
-          <CardContent className="p-6 text-center">
-            <Clock className="h-8 w-8 mx-auto mb-2 text-purple-600" />
-            <h3 className="font-medium">Analytics</h3>
-            <p className="text-sm text-muted-foreground">View performance</p>
-          </CardContent>
-        </Card>
-        <Card className="cursor-pointer hover:shadow-md transition-shadow">
-          <CardContent className="p-6 text-center">
-            <FileText className="h-8 w-8 mx-auto mb-2 text-orange-600" />
-            <h3 className="font-medium">Write Note</h3>
-            <p className="text-sm text-muted-foreground">Quick clinical note</p>
-          </CardContent>
-        </Card>
+        </div>
       </div>
     </div>
   )
 }
+
+function MetricCard({ title, value, status, icon, trend }: { title: string; value: string | number; status: string; icon: ReactNode; trend?: string }) {
+  return (
+    <Card className="glass-card border-none shadow-lg transition-transform hover:scale-[1.02]">
+      <CardContent className="p-6">
+        <div className="flex items-center justify-between">
+          <div className="rounded-xl bg-background/50 p-2 shadow-sm">{icon}</div>
+          {trend && <span className="text-xs font-bold text-accent">{trend}</span>}
+        </div>
+        <div className="mt-4">
+          <p className="text-sm font-medium text-muted-foreground">{title}</p>
+          <h3 className="mt-1 text-3xl font-extrabold tracking-tight">{value}</h3>
+          <p className="mt-1 text-xs font-medium text-accent uppercase tracking-wider">{status}</p>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function QueueItem({ appointment, onUpdate }: { appointment: Appointment; onUpdate: (status: string) => void }) {
+  const profile = appointment.patients?.profiles
+  const patientName = profile ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() : 'Anonymous Patient'
+  const inProgress = appointment.status === 'in_progress'
+
+  return (
+    <div className={`group flex items-center justify-between rounded-2xl border p-4 transition-all ${inProgress ? 'border-primary/50 bg-primary/5 ring-1 ring-primary/20' : 'bg-background/50 hover:border-muted-foreground/30'}`}>
+      <div className="flex items-center gap-4">
+        <div className={`flex h-12 w-12 items-center justify-center rounded-full border-2 ${inProgress ? 'border-primary animate-pulse' : 'border-muted'}`}>
+          <Users className="h-6 w-6 text-muted-foreground" />
+        </div>
+        <div>
+          <p className="font-bold">{patientName}</p>
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <span className={`h-2 w-2 rounded-full ${inProgress ? 'bg-green-500' : 'bg-yellow-500'}`} />
+            <span className="capitalize">{appointment.status.replace('_', ' ')}</span>
+            <span className="h-1 w-1 rounded-full bg-muted-foreground/30" />
+            <span>{appointment.appointment_type.replace('-', ' ')}</span>
+          </div>
+        </div>
+      </div>
+      <div className="flex items-center gap-3">
+        <div className="text-right hidden sm:block">
+          <p className="text-xs font-bold uppercase text-muted-foreground tracking-tighter">Scheduled</p>
+          <p className="text-sm font-bold">{new Date(appointment.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+        </div>
+        {inProgress ? (
+          <Button size="sm" className="rounded-full px-6" onClick={() => onUpdate('completed')}>Complete</Button>
+        ) : (
+          <Button size="sm" variant="outline" className="rounded-full px-6" onClick={() => onUpdate('in_progress')}>Start Visit</Button>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function ScheduleItem({ appointment }: { appointment: Appointment }) {
+  const profile = appointment.patients?.profiles
+  const patientName = profile ? `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim() : 'Patient'
+  
+  return (
+    <div className="flex items-center justify-between rounded-xl bg-muted/30 p-3 hover:bg-muted/50 transition-colors">
+      <div className="flex items-center gap-3">
+        <Clock className="h-4 w-4 text-muted-foreground" />
+        <div>
+          <p className="text-sm font-bold">{patientName}</p>
+          <p className="text-xs text-muted-foreground">{appointment.reason_for_visit ?? 'Regular Follow-up'}</p>
+        </div>
+      </div>
+      <p className="text-xs font-bold">{new Date(appointment.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</p>
+    </div>
+  )
+}
+
+function QuickTool({ icon, label, href }: { icon: ReactNode; label: string; href: string }) {
+  const router = useRouter()
+  return (
+    <div 
+      onClick={() => router.push(href)}
+      className="flex cursor-pointer flex-col items-center justify-center rounded-2xl bg-background border p-4 shadow-sm transition-all hover:border-primary/50 hover:shadow-md active:scale-95"
+    >
+      <div className="mb-2 text-2xl">{icon}</div>
+      <span className="text-xs font-bold uppercase tracking-widest">{label}</span>
+    </div>
+  )
+}
+

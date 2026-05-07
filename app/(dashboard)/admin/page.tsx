@@ -1,66 +1,86 @@
 'use client'
 
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/contexts/auth-context'
+import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
-import { Users, Calendar, DollarSign, Activity, TrendingUp, AlertCircle } from 'lucide-react'
+import { Activity, AlertCircle, Calendar, DollarSign, TrendingUp, Users } from 'lucide-react'
+
+type Profile = { id: string; role: string; first_name: string | null; last_name: string | null; is_verified: boolean | null }
+type Appointment = { id: string; status: string; priority: string | null; scheduled_at: string; reason_for_visit: string | null }
+type Payment = { amount: number | null; status: string | null; created_at: string }
 
 export default function AdminDashboard() {
+  const router = useRouter()
+  const { profile } = useAuth()
+  const supabase = useMemo(() => createClient(), [])
+  const [staff, setStaff] = useState<Profile[]>([])
+  const [patients, setPatients] = useState<Profile[]>([])
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [payments, setPayments] = useState<Payment[]>([])
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const loadDashboard = async () => {
+      if (!profile?.organization_id) return
+      setLoading(true)
+      const start = new Date()
+      start.setHours(0, 0, 0, 0)
+      const end = new Date(start)
+      end.setDate(end.getDate() + 1)
+
+      const [profilesResult, appointmentsResult, paymentsResult] = await Promise.all([
+        supabase.from('profiles').select('id, role, first_name, last_name, is_verified').eq('organization_id', profile.organization_id),
+        supabase
+          .from('appointments')
+          .select('id, status, priority, scheduled_at, reason_for_visit')
+          .eq('organization_id', profile.organization_id)
+          .gte('scheduled_at', start.toISOString())
+          .lt('scheduled_at', end.toISOString())
+          .order('scheduled_at', { ascending: true }),
+        supabase.from('payments').select('amount, status, created_at').eq('organization_id', profile.organization_id),
+      ])
+
+      const firstError = profilesResult.error ?? appointmentsResult.error ?? paymentsResult.error
+      if (firstError) {
+        toast({ title: 'Admin dashboard unavailable', description: firstError.message, variant: 'destructive' })
+      } else {
+        const profiles = (profilesResult.data ?? []) as Profile[]
+        setStaff(profiles.filter((item) => item.role !== 'patient'))
+        setPatients(profiles.filter((item) => item.role === 'patient'))
+        setAppointments((appointmentsResult.data ?? []) as Appointment[])
+        setPayments((paymentsResult.data ?? []) as Payment[])
+      }
+      setLoading(false)
+    }
+    loadDashboard()
+  }, [profile?.organization_id, supabase])
+
+  const completed = appointments.filter((appointment) => appointment.status === 'completed').length
+  const monthlyRevenue = payments.reduce((total, payment) => total + Number(payment.amount ?? 0), 0)
+  const alerts = appointments.filter((appointment) => appointment.priority === 'urgent' || appointment.priority === 'emergency')
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <h1 className="text-3xl font-bold">Admin Dashboard</h1>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => toast({ title: 'Export Report', description: 'Report downloaded successfully.' })}>Export Report</Button>
-          <Button onClick={() => toast({ title: 'Manage Staff', description: 'Staff management panel opened.' })}>Manage Staff</Button>
+          <Button variant="outline" onClick={() => router.push('/analytics')}>Analytics</Button>
+          <Button onClick={() => router.push('/staff')}>Manage Staff</Button>
         </div>
       </div>
 
-      {/* Clinic Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Patients</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">1,248</div>
-            <p className="text-xs text-muted-foreground">+8% from last month</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active Doctors</CardTitle>
-            <Activity className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">24</div>
-            <p className="text-xs text-muted-foreground">18 on duty today</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Today's Appointments</CardTitle>
-            <Calendar className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">86</div>
-            <p className="text-xs text-muted-foreground">12 completed</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Monthly Revenue</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$48,250</div>
-            <p className="text-xs text-muted-foreground">+12% from last month</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <StatCard title="Total Patients" icon={<Users className="h-4 w-4 text-muted-foreground" />} value={patients.length} />
+        <StatCard title="Active Staff" icon={<Activity className="h-4 w-4 text-muted-foreground" />} value={staff.length} />
+        <StatCard title="Today's Appointments" icon={<Calendar className="h-4 w-4 text-muted-foreground" />} value={appointments.length} note={`${completed} completed`} />
+        <StatCard title="Recorded Revenue" icon={<DollarSign className="h-4 w-4 text-muted-foreground" />} value={`$${monthlyRevenue.toFixed(2)}`} />
       </div>
 
-      {/* Alerts and Notifications */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -69,81 +89,51 @@ export default function AdminDashboard() {
           </CardTitle>
         </CardHeader>
         <CardContent>
-          <div className="space-y-3">
-            <div className="flex items-center justify-between p-3 bg-orange-50 rounded-lg">
-              <div>
-                <p className="font-medium text-orange-800">High patient volume in Pediatrics</p>
-                <p className="text-sm text-orange-600">Wait time exceeding 45 minutes</p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => toast({ title: 'Alert Details', description: 'Viewing alert details.' })}>View Details</Button>
+          {alerts.length === 0 ? (
+            <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No urgent or emergency appointments are active today.</div>
+          ) : (
+            <div className="space-y-3">
+              {alerts.map((alert) => (
+                <div key={alert.id} className="flex flex-col justify-between gap-3 rounded-lg bg-orange-50 p-3 sm:flex-row sm:items-center">
+                  <div>
+                    <p className="font-medium text-orange-800 capitalize">{alert.priority} appointment</p>
+                    <p className="text-sm text-orange-700">{alert.reason_for_visit ?? 'No reason recorded'} at {new Date(alert.scheduled_at).toLocaleTimeString()}</p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => router.push('/appointments')}>View Queue</Button>
+                </div>
+              ))}
             </div>
-            <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-              <div>
-                <p className="font-medium text-yellow-800">Dr. Smith running late</p>
-                <p className="text-sm text-yellow-600">30 min delay for afternoon appointments</p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => toast({ title: 'Notifications Sent', description: 'Patients have been notified.' })}>Notify Patients</Button>
-            </div>
-            <div className="flex items-center justify-between p-3 bg-blue-50 rounded-lg">
-              <div>
-                <p className="font-medium text-blue-800">System maintenance scheduled</p>
-                <p className="text-sm text-blue-600">Tonight 11:00 PM - 2:00 AM</p>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => toast({ title: 'Maintenance Rescheduled', description: 'New maintenance window set.' })}>Reschedule</Button>
-            </div>
-          </div>
+          )}
         </CardContent>
       </Card>
 
-      {/* Department Performance */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle>Department Performance</CardTitle>
+            <CardTitle>Operational Mix</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-3 h-3 bg-green-500 rounded-full"></div>
-                  <span>General Practice</span>
-                </div>
-                <div className="flex items-center space-x-4">
-                  <span className="text-sm">32 appointments</span>
-                  <TrendingUp className="h-4 w-4 text-green-500" />
-                </div>
+            {appointments.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No appointment data for today.</div>
+            ) : (
+              <div className="space-y-4">
+                {['confirmed', 'checked_in', 'in_progress', 'completed', 'cancelled'].map((status) => {
+                  const count = appointments.filter((appointment) => appointment.status === status).length
+                  return (
+                    <div key={status} className="flex items-center justify-between">
+                      <div className="flex items-center gap-3">
+                        <div className="h-3 w-3 rounded-full bg-blue-500" />
+                        <span className="capitalize">{status.replace('_', ' ')}</span>
+                      </div>
+                      <div className="flex items-center gap-4">
+                        <span className="text-sm">{count} appointments</span>
+                        <TrendingUp className="h-4 w-4 text-slate-500" />
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-3 h-3 bg-blue-500 rounded-full"></div>
-                  <span>Pediatrics</span>
-                </div>
-                <div className="flex items-center space-x-4">
-                  <span className="text-sm">28 appointments</span>
-                  <TrendingUp className="h-4 w-4 text-green-500" />
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-3 h-3 bg-purple-500 rounded-full"></div>
-                  <span>Cardiology</span>
-                </div>
-                <div className="flex items-center space-x-4">
-                  <span className="text-sm">18 appointments</span>
-                  <TrendingUp className="h-4 w-4 text-red-500" />
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="flex items-center space-x-3">
-                  <div className="w-3 h-3 bg-orange-500 rounded-full"></div>
-                  <span>Emergency</span>
-                </div>
-                <div className="flex items-center space-x-4">
-                  <span className="text-sm">8 appointments</span>
-                  <TrendingUp className="h-4 w-4 text-green-500" />
-                </div>
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
@@ -152,142 +142,67 @@ export default function AdminDashboard() {
             <CardTitle>Staff Status</CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Dr. Sarah Johnson</p>
-                  <p className="text-sm text-muted-foreground">General Practice</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="text-sm">Available</span>
-                </div>
+            {staff.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No staff profiles have been added to this organization.</div>
+            ) : (
+              <div className="space-y-4">
+                {staff.slice(0, 6).map((person) => (
+                  <div key={person.id} className="flex items-center justify-between">
+                    <div>
+                      <p className="font-medium">{`${person.first_name ?? ''} ${person.last_name ?? ''}`.trim() || 'Staff member'}</p>
+                      <p className="text-sm capitalize text-muted-foreground">{person.role.replace('_', ' ')}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <div className={`h-2 w-2 rounded-full ${person.is_verified ? 'bg-green-500' : 'bg-yellow-500'}`} />
+                      <span className="text-sm">{person.is_verified ? 'Verified' : 'Pending'}</span>
+                    </div>
+                  </div>
+                ))}
               </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Dr. Michael Chen</p>
-                  <p className="text-sm text-muted-foreground">Pediatrics</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                  <span className="text-sm">In Consultation</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Dr. Emily Davis</p>
-                  <p className="text-sm text-muted-foreground">Cardiology</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-red-500 rounded-full"></div>
-                  <span className="text-sm">Busy</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between">
-                <div>
-                  <p className="font-medium">Dr. James Wilson</p>
-                  <p className="text-sm text-muted-foreground">Emergency</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-gray-500 rounded-full"></div>
-                  <span className="text-sm">Off Duty</span>
-                </div>
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
       </div>
 
-      {/* Recent Activity & Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle>Recent Activity</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-3">
-              <div className="flex items-center space-x-3 p-2 hover:bg-gray-50 rounded">
-                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Recent Activity</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {loading && <p className="text-sm text-muted-foreground">Loading activity...</p>}
+          {!loading && appointments.length === 0 && payments.length === 0 && (
+            <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No appointment or payment activity is stored yet.</div>
+          )}
+          <div className="space-y-3">
+            {[...appointments.slice(0, 4), ...payments.slice(0, 2)].map((item, index) => (
+              <div key={`${'id' in item ? item.id : item.created_at}-${index}`} className="flex items-center gap-3 rounded p-2 hover:bg-gray-50">
+                <div className="h-2 w-2 rounded-full bg-blue-500" />
                 <div className="flex-1">
-                  <p className="text-sm font-medium">New patient registered</p>
-                  <p className="text-xs text-muted-foreground">John Smith - General Practice</p>
-                </div>
-                <span className="text-xs text-muted-foreground">2 min ago</span>
-              </div>
-              <div className="flex items-center space-x-3 p-2 hover:bg-gray-50 rounded">
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Appointment completed</p>
-                  <p className="text-xs text-muted-foreground">Dr. Sarah Johnson - Room 101</p>
-                </div>
-                <span className="text-xs text-muted-foreground">15 min ago</span>
-              </div>
-              <div className="flex items-center space-x-3 p-2 hover:bg-gray-50 rounded">
-                <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Prescription issued</p>
-                  <p className="text-xs text-muted-foreground">Amoxicillin 500mg - Emily Johnson</p>
-                </div>
-                <span className="text-xs text-muted-foreground">1 hour ago</span>
-              </div>
-              <div className="flex items-center space-x-3 p-2 hover:bg-gray-50 rounded">
-                <div className="w-2 h-2 bg-purple-500 rounded-full"></div>
-                <div className="flex-1">
-                  <p className="text-sm font-medium">Lab results uploaded</p>
-                  <p className="text-xs text-muted-foreground">Blood work - Robert Davis</p>
-                </div>
-                <span className="text-xs text-muted-foreground">2 hours ago</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle>System Health</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>Server Uptime</span>
-                  <span>99.9%</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div className="bg-green-500 h-2 rounded-full" style={{ width: '99.9%' }}></div>
+                  <p className="text-sm font-medium">{'status' in item && 'scheduled_at' in item ? `Appointment ${item.status}` : `Payment ${item.status ?? 'recorded'}`}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {'scheduled_at' in item ? new Date(item.scheduled_at).toLocaleString() : new Date(item.created_at).toLocaleString()}
+                  </p>
                 </div>
               </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>Database Performance</span>
-                  <span>95%</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div className="bg-blue-500 h-2 rounded-full" style={{ width: '95%' }}></div>
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>API Response Time</span>
-                  <span>78ms avg</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div className="bg-green-500 h-2 rounded-full" style={{ width: '92%' }}></div>
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1">
-                  <span>Storage Usage</span>
-                  <span>68%</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div className="bg-yellow-500 h-2 rounded-full" style={{ width: '68%' }}></div>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
     </div>
+  )
+}
+
+function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: string | number; note?: string }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        {icon}
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold">{value}</div>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </CardContent>
+    </Card>
   )
 }

@@ -2,7 +2,8 @@ import type { Metadata } from 'next'
 import { GeistSans } from 'geist/font/sans'
 import { GeistMono } from 'geist/font/mono'
 import { Analytics } from '@vercel/analytics/next'
-import { AuthProvider } from '@/contexts/auth-context'
+import { Providers } from '@/components/providers'
+import { CommandCenter } from '@/components/command-center'
 import './globals.css'
 
 export const metadata: Metadata = {
@@ -112,13 +113,22 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="en">
-      <body className={`font-sans antialiased ${GeistSans.variable} ${GeistMono.variable}`}>
-        <AuthProvider>
-          {children}
+    <html lang="en" suppressHydrationWarning>
+      <body className={`font-sans antialiased selection:bg-primary/20 ${GeistSans.variable} ${GeistMono.variable}`}>
+        <a href="#main-content" className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-[100] focus:rounded-md focus:bg-primary focus:px-4 focus:py-2 focus:text-primary-foreground">
+          Skip to content
+        </a>
+        <Providers>
+          <div className="relative flex min-h-screen flex-col bg-background transition-colors duration-500">
+            <main id="main-content" className="flex-1">
+              {children}
+            </main>
+            <CommandCenter />
+          </div>
           {process.env.NODE_ENV === 'production' && <Analytics />}
-        </AuthProvider>
+        </Providers>
       </body>
     </html>
   )
 }
+

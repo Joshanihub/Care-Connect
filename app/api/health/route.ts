@@ -8,7 +8,6 @@ export async function GET(request: Request) {
       timestamp: new Date().toISOString(),
       uptime: process.uptime(),
       version: '1.0.0',
-      environment: process.env.NODE_ENV || 'development',
       checks: {
         server: 'healthy',
         database: 'healthy', // Would check actual database
@@ -20,9 +19,9 @@ export async function GET(request: Request) {
       status: 200,
       headers: {
         'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Origin': process.env.NEXT_PUBLIC_APP_URL || 'localhost',
         'Access-Control-Allow-Methods': 'GET',
-        'Access-Control-Allow-Headers': 'Content-Type',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       },
     })
   } catch (error) {

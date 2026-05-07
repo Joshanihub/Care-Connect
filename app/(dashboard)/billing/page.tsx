@@ -1,182 +1,129 @@
 'use client'
 
+import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { DollarSign, CreditCard, Receipt, Download, Calendar, AlertTriangle, CheckCircle } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { Calendar, CheckCircle, CreditCard, DollarSign, Plus, Receipt } from 'lucide-react'
 
 export default function BillingPage() {
-  const transactions = [
-    { id: 1, description: 'Consultation - Dr. Sarah Johnson', date: '2026-05-07', amount: 150.00, status: 'paid', type: 'debit' },
-    { id: 2, description: 'Lab Tests - Blood Work', date: '2026-05-05', amount: 85.00, status: 'paid', type: 'debit' },
-    { id: 3, description: 'Prescription - Lisinopril', date: '2026-04-28', amount: 25.00, status: 'paid', type: 'debit' },
-    { id: 4, description: 'Annual Physical Examination', date: '2026-04-15', amount: 200.00, status: 'pending', type: 'debit' },
-    { id: 5, description: 'Insurance Reimbursement', date: '2026-04-10', amount: 150.00, status: 'completed', type: 'credit' },
-  ]
+  const supabase = createClient()
+  const { user, profile } = useAuth()
+  const [payments, setPayments] = useState<any[]>([])
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [form, setForm] = useState({ amount: '', payment_method: 'card', status: 'pending' })
+
+  const loadPayments = async () => {
+    if (!user) return
+    setLoading(true)
+    let query = supabase.from('payments').select('*').order('created_at', { ascending: false })
+    if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
+    if (profile?.organization_id && profile.role !== 'patient') query = query.eq('organization_id', profile.organization_id)
+    const { data, error } = await query
+    if (error) toast({ title: 'Could not load payments', description: error.message, variant: 'destructive' })
+    setPayments(data || [])
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    loadPayments()
+  }, [user?.id, profile?.role, profile?.organization_id])
+
+  const totals = useMemo(() => {
+    const paid = payments.filter((payment) => ['paid', 'succeeded', 'completed'].includes(payment.status))
+    const pending = payments.filter((payment) => payment.status === 'pending')
+    return {
+      paid: paid.reduce((sum, payment) => sum + Number(payment.patient_paid || payment.amount || 0), 0),
+      pending: pending.reduce((sum, payment) => sum + Number(payment.amount || 0), 0),
+      insurance: payments.reduce((sum, payment) => sum + Number(payment.insurance_covered || 0), 0),
+    }
+  }, [payments])
+
+  const createPayment = async () => {
+    const amount = Number(form.amount)
+    if (!amount || amount <= 0) {
+      toast({ title: 'Invalid amount', description: 'Enter a positive payment amount.', variant: 'destructive' })
+      return
+    }
+    const { error } = await supabase.from('payments').insert({
+      patient_id: profile?.role === 'patient' ? user?.id : null,
+      organization_id: profile?.organization_id,
+      amount,
+      patient_paid: form.status === 'completed' ? amount : null,
+      payment_method: form.payment_method,
+      status: form.status,
+      currency: 'usd',
+    })
+    if (error) {
+      toast({ title: 'Payment save failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    toast({ title: 'Payment recorded', description: 'The payment row was saved to Supabase.' })
+    setOpen(false)
+    await loadPayments()
+  }
+
+  const renderPayments = (rows: any[]) => (
+    <div className="space-y-4">
+      {rows.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No payments found.</CardContent></Card>}
+      {rows.map((payment) => (
+        <div key={payment.id} className="flex flex-col gap-3 rounded-lg border p-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex items-center gap-4">
+            <div className="rounded bg-sky-100 p-3"><Receipt className="h-5 w-5 text-sky-700" /></div>
+            <div>
+              <p className="font-medium">{payment.payment_method || 'Payment'} · {payment.currency?.toUpperCase()}</p>
+              <p className="text-sm text-muted-foreground"><Calendar className="mr-1 inline h-3 w-3" />{new Date(payment.created_at).toLocaleDateString()}</p>
+              {payment.receipt_url && <a className="text-sm text-sky-700" href={payment.receipt_url} target="_blank" rel="noreferrer">View receipt</a>}
+            </div>
+          </div>
+          <div className="text-left md:text-right">
+            <p className="font-semibold">${Number(payment.amount || 0).toFixed(2)}</p>
+            <Badge variant={['paid', 'succeeded', 'completed'].includes(payment.status) ? 'default' : 'outline'}>{payment.status}</Badge>
+          </div>
+        </div>
+      ))}
+    </div>
+  )
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Billing & Payments</h1>
-        <Button onClick={() => toast({ title: 'Payment', description: 'Payment processing initiated.' })}>
-          <CreditCard className="mr-2 h-4 w-4" />
-          Make Payment
-        </Button>
-      </div>
-
-      {/* Balance Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Current Balance</CardTitle>
-            <DollarSign className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$310.00</div>
-            <p className="text-xs text-muted-foreground">Due May 15, 2026</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Paid (YTD)</CardTitle>
-            <CheckCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">$2,450.00</div>
-            <p className="text-xs text-muted-foreground">12 transactions</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Insurance Coverage</CardTitle>
-            <Receipt className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">80%</div>
-            <p className="text-xs text-muted-foreground">Blue Cross Blue Shield</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Payment Methods */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Payment Methods</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <div className="bg-blue-100 p-3 rounded">
-                  <CreditCard className="h-5 w-5 text-blue-600" />
-                </div>
-                <div>
-                  <p className="font-medium">Visa ending in 4242</p>
-                  <p className="text-sm text-muted-foreground">Expires 12/2027</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs bg-green-100 text-green-800 px-2 py-1 rounded">Default</span>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Edit Payment Method', description: 'Payment method editor opened.' })}>Edit</Button>
-              </div>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />Record Payment</Button></DialogTrigger>
+          <DialogContent className="max-w-sm">
+            <DialogHeader><DialogTitle>Record Payment</DialogTitle></DialogHeader>
+            <div className="space-y-4">
+              <div className="space-y-2"><Label>Amount</Label><Input type="number" min="0" value={form.amount} onChange={(event) => setForm({ ...form, amount: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Payment Method</Label><Input value={form.payment_method} onChange={(event) => setForm({ ...form, payment_method: event.target.value })} /></div>
+              <Button className="w-full" onClick={createPayment}>Save Payment</Button>
             </div>
-            <Button variant="outline" className="w-full" onClick={() => toast({ title: 'Add Payment Method', description: 'New payment method form opened.' })}>Add New Payment Method</Button>
-          </div>
-        </CardContent>
-      </Card>
+          </DialogContent>
+        </Dialog>
+      </div>
 
-      {/* Transaction History */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Outstanding Balance</CardTitle><DollarSign className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.pending.toFixed(2)}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Total Paid</CardTitle><CheckCircle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.paid.toFixed(2)}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Insurance Covered</CardTitle><CreditCard className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.insurance.toFixed(2)}</div></CardContent></Card>
+      </div>
+
       <Card>
-        <CardHeader>
-          <CardTitle>Transaction History</CardTitle>
-        </CardHeader>
+        <CardHeader><CardTitle>Transaction History</CardTitle></CardHeader>
         <CardContent>
           <Tabs defaultValue="all" className="space-y-4">
-            <TabsList>
-              <TabsTrigger value="all">All Transactions</TabsTrigger>
-              <TabsTrigger value="payments">Payments</TabsTrigger>
-              <TabsTrigger value="refunds">Refunds</TabsTrigger>
-            </TabsList>
-
-            <TabsContent value="all" className="space-y-4">
-              {transactions.map((transaction) => (
-                <div key={transaction.id} className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center space-x-4">
-                    <div className={`p-3 rounded ${transaction.type === 'credit' ? 'bg-green-100' : 'bg-blue-100'}`}>
-                      {transaction.type === 'credit' ? 
-                        <CheckCircle className="h-5 w-5 text-green-600" /> : 
-                        <Receipt className="h-5 w-5 text-blue-600" />
-                      }
-                    </div>
-                    <div>
-                      <p className="font-medium">{transaction.description}</p>
-                      <p className="text-sm text-muted-foreground flex items-center">
-                        <Calendar className="h-3 w-3 mr-1" /> {transaction.date}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className={`font-semibold ${transaction.type === 'credit' ? 'text-green-600' : 'text-gray-900'}`}>
-                      {transaction.type === 'credit' ? '+' : '-'}${transaction.amount.toFixed(2)}
-                    </p>
-                    <span className={`text-xs px-2 py-1 rounded ${
-                      transaction.status === 'paid' ? 'bg-green-100 text-green-800' :
-                      transaction.status === 'pending' ? 'bg-yellow-100 text-yellow-800' :
-                      'bg-gray-100 text-gray-800'
-                    }`}>
-                      {transaction.status}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </TabsContent>
-
-            <TabsContent value="payments" className="space-y-4">
-              {transactions.filter(t => t.type === 'debit').map((transaction) => (
-                <div key={transaction.id} className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center space-x-4">
-                    <div className="bg-blue-100 p-3 rounded">
-                      <Receipt className="h-5 w-5 text-blue-600" />
-                    </div>
-                    <div>
-                      <p className="font-medium">{transaction.description}</p>
-                      <p className="text-sm text-muted-foreground">{transaction.date}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-semibold">-${transaction.amount.toFixed(2)}</p>
-                    <span className={`text-xs px-2 py-1 rounded ${
-                      transaction.status === 'paid' ? 'bg-green-100 text-green-800' : 'bg-yellow-100 text-yellow-800'
-                    }`}>
-                      {transaction.status}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </TabsContent>
-
-            <TabsContent value="refunds" className="space-y-4">
-              {transactions.filter(t => t.type === 'credit').map((transaction) => (
-                <div key={transaction.id} className="flex items-center justify-between p-4 border rounded-lg">
-                  <div className="flex items-center space-x-4">
-                    <div className="bg-green-100 p-3 rounded">
-                      <CheckCircle className="h-5 w-5 text-green-600" />
-                    </div>
-                    <div>
-                      <p className="font-medium">{transaction.description}</p>
-                      <p className="text-sm text-muted-foreground">{transaction.date}</p>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <p className="font-semibold text-green-600">+${transaction.amount.toFixed(2)}</p>
-                    <span className="text-xs bg-gray-100 text-gray-800 px-2 py-1 rounded">{transaction.status}</span>
-                  </div>
-                </div>
-              ))}
-            </TabsContent>
+            <TabsList><TabsTrigger value="all">All</TabsTrigger><TabsTrigger value="paid">Paid</TabsTrigger><TabsTrigger value="pending">Pending</TabsTrigger></TabsList>
+            <TabsContent value="all">{loading ? 'Loading payments...' : renderPayments(payments)}</TabsContent>
+            <TabsContent value="paid">{renderPayments(payments.filter((payment) => ['paid', 'succeeded', 'completed'].includes(payment.status)))}</TabsContent>
+            <TabsContent value="pending">{renderPayments(payments.filter((payment) => payment.status === 'pending'))}</TabsContent>
           </Tabs>
         </CardContent>
       </Card>

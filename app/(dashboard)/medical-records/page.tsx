@@ -1,207 +1,192 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { FileText, Search, Plus, Calendar, User, Stethoscope, Pill, FlaskConical, Download } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { Calendar, FileText, FlaskConical, Pill, Plus, Search, Stethoscope, User } from 'lucide-react'
+
+const recordTypes = ['consultation', 'lab_result', 'imaging', 'prescription', 'vaccination', 'surgery', 'referral'] as const
 
 export default function MedicalRecordsPage() {
+  const supabase = createClient()
+  const { user, profile } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
+  const [records, setRecords] = useState<any[]>([])
+  const [patients, setPatients] = useState<any[]>([])
+  const [doctors, setDoctors] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({
+    patient_id: '',
+    doctor_id: '',
+    record_type: 'consultation',
+    title: '',
+    diagnosis: '',
+    findings: '',
+    description: '',
+  })
 
-  const records = [
-    { id: 1, patient: 'John Smith', date: '2026-05-07', type: 'Visit', doctor: 'Dr. Sarah Johnson', diagnosis: 'Hypertension', notes: 'Blood pressure elevated. Started on medication.', department: 'General Practice' },
-    { id: 2, patient: 'Emily Johnson', date: '2026-05-05', type: 'Lab Results', doctor: 'Dr. Michael Chen', diagnosis: 'Normal', notes: 'All blood work within normal ranges.', department: 'Pediatrics' },
-    { id: 3, patient: 'Robert Davis', date: '2026-04-28', type: 'Prescription', doctor: 'Dr. Emily Davis', diagnosis: 'High Cholesterol', notes: 'Prescribed statin medication. Follow-up in 3 months.', department: 'Cardiology' },
-    { id: 4, patient: 'Lisa Wilson', date: '2026-04-20', type: 'Visit', doctor: 'Dr. James Wilson', diagnosis: 'Sprained Ankle', notes: 'RICE protocol recommended. Pain medication prescribed.', department: 'Emergency' },
-    { id: 5, patient: 'Michael Brown', date: '2026-04-15', type: 'Lab Results', doctor: 'Dr. Sarah Johnson', diagnosis: 'Diabetes Type 2', notes: 'HbA1c levels elevated. Lifestyle changes recommended.', department: 'General Practice' },
-  ]
+  const names = useMemo(() => {
+    const map = new Map<string, string>()
+    ;[...patients, ...doctors].forEach((person) => map.set(person.id, `${person.first_name} ${person.last_name}`))
+    return map
+  }, [patients, doctors])
 
-  const filteredRecords = records.filter(record => 
-    record.patient.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    record.doctor.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    record.diagnosis.toLowerCase().includes(searchTerm.toLowerCase())
+  const loadData = async () => {
+    if (!user) return
+    setLoading(true)
+    let query = supabase.from('medical_records').select('*').order('created_at', { ascending: false })
+    if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
+    if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
+    if (profile?.organization_id && ['admin', 'nurse'].includes(profile.role)) query = query.eq('organization_id', profile.organization_id)
+
+    const [{ data: recordRows, error }, { data: patientRows }, { data: doctorRows }] = await Promise.all([
+      query,
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'patient').order('last_name'),
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'doctor').order('last_name'),
+    ])
+
+    if (error) toast({ title: 'Could not load records', description: error.message, variant: 'destructive' })
+    setRecords(recordRows || [])
+    setPatients(patientRows || [])
+    setDoctors(doctorRows || [])
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [user?.id, profile?.role, profile?.organization_id])
+
+  const filteredRecords = records.filter((record) => {
+    const patient = names.get(record.patient_id) || ''
+    const doctor = names.get(record.doctor_id) || ''
+    return `${patient} ${doctor} ${record.title} ${record.diagnosis?.join(' ') || ''}`.toLowerCase().includes(searchTerm.toLowerCase())
+  })
+
+  const createRecord = async () => {
+    if (!form.patient_id || !form.title) {
+      toast({ title: 'Missing record details', description: 'Patient and title are required.', variant: 'destructive' })
+      return
+    }
+
+    const { error } = await supabase.from('medical_records').insert({
+      patient_id: form.patient_id,
+      doctor_id: form.doctor_id || (profile?.role === 'doctor' ? user?.id : null),
+      organization_id: profile?.organization_id,
+      record_type: form.record_type,
+      title: form.title,
+      description: form.description,
+      findings: form.findings,
+      diagnosis: form.diagnosis ? form.diagnosis.split(',').map((item) => item.trim()).filter(Boolean) : [],
+    })
+
+    if (error) {
+      toast({ title: 'Record save failed', description: error.message, variant: 'destructive' })
+      return
+    }
+
+    toast({ title: 'Record saved', description: 'Medical record was saved to Supabase.' })
+    setOpen(false)
+    await loadData()
+  }
+
+  const iconFor = (type: string) => {
+    if (type === 'lab_result') return <FlaskConical className="h-5 w-5 text-emerald-700" />
+    if (type === 'prescription') return <Pill className="h-5 w-5 text-violet-700" />
+    if (type === 'consultation') return <Stethoscope className="h-5 w-5 text-sky-700" />
+    return <FileText className="h-5 w-5 text-slate-700" />
+  }
+
+  const renderRecords = (rows: any[]) => (
+    <div className="space-y-4">
+      {rows.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No medical records found.</CardContent></Card>}
+      {rows.map((record) => (
+        <Card key={record.id}>
+          <CardContent className="p-4">
+            <div className="flex items-start gap-4">
+              <div className="rounded-full bg-slate-100 p-3">{iconFor(record.record_type)}</div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="font-semibold">{record.title}</h3>
+                  <Badge variant="outline">{record.record_type.replace('_', ' ')}</Badge>
+                  {record.is_confidential && <Badge variant="destructive">confidential</Badge>}
+                </div>
+                <p className="text-sm text-muted-foreground"><User className="mr-1 inline h-3 w-3" />{names.get(record.patient_id) || 'Patient'} · {names.get(record.doctor_id) || 'No doctor'}</p>
+                <p className="text-sm text-muted-foreground"><Calendar className="mr-1 inline h-3 w-3" />{new Date(record.created_at).toLocaleDateString()}</p>
+                {record.diagnosis?.length > 0 && <p className="text-sm font-medium">{record.diagnosis.join(', ')}</p>}
+                {record.findings && <p className="text-sm text-muted-foreground">{record.findings}</p>}
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      ))}
+    </div>
   )
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Medical Records</h1>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Record
-            </Button>
-          </DialogTrigger>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />Add Record</Button></DialogTrigger>
           <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Add Medical Record</DialogTitle>
-            </DialogHeader>
+            <DialogHeader><DialogTitle>Add Medical Record</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>Patient Name</Label>
-                <Input placeholder="Enter patient name" />
-              </div>
-              <div className="space-y-2">
-                <Label>Record Type</Label>
-                <select className="w-full border rounded-md p-2">
-                  <option>Visit</option>
-                  <option>Lab Results</option>
-                  <option>Prescription</option>
-                  <option>Imaging</option>
-                  <option>Surgery</option>
-                </select>
+                <Label>Patient</Label>
+                <Select value={form.patient_id} onValueChange={(value) => setForm({ ...form, patient_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select patient" /></SelectTrigger>
+                  <SelectContent>{patients.map((patient) => <SelectItem key={patient.id} value={patient.id}>{patient.first_name} {patient.last_name}</SelectItem>)}</SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Doctor</Label>
-                <Input placeholder="Doctor name" />
+                <Select value={form.doctor_id} onValueChange={(value) => setForm({ ...form, doctor_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select doctor" /></SelectTrigger>
+                  <SelectContent>{doctors.map((doctor) => <SelectItem key={doctor.id} value={doctor.id}>{doctor.first_name} {doctor.last_name}</SelectItem>)}</SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
-                <Label>Diagnosis</Label>
-                <Input placeholder="Primary diagnosis" />
+                <Label>Record Type</Label>
+                <Select value={form.record_type} onValueChange={(value) => setForm({ ...form, record_type: value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{recordTypes.map((type) => <SelectItem key={type} value={type}>{type.replace('_', ' ')}</SelectItem>)}</SelectContent>
+                </Select>
               </div>
-              <div className="space-y-2">
-                <Label>Clinical Notes</Label>
-                <textarea className="w-full border rounded-md p-2 min-h-[100px]" placeholder="Detailed notes..." />
-              </div>
-              <Button className="w-full" onClick={() => toast({ title: 'Record Saved', description: 'Medical record added successfully.' })}>Save Record</Button>
+              <div className="space-y-2"><Label>Title</Label><Input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Diagnosis</Label><Input value={form.diagnosis} onChange={(event) => setForm({ ...form, diagnosis: event.target.value })} placeholder="Comma separated" /></div>
+              <div className="space-y-2"><Label>Findings</Label><textarea className="min-h-[90px] w-full rounded-md border p-2" value={form.findings} onChange={(event) => setForm({ ...form, findings: event.target.value })} /></div>
+              <Button className="w-full" onClick={createRecord}>Save Record</Button>
             </div>
           </DialogContent>
         </Dialog>
       </div>
 
-      <div className="flex items-center space-x-2">
+      <div className="flex max-w-md items-center gap-2">
         <Search className="h-4 w-4 text-muted-foreground" />
-        <Input 
-          placeholder="Search records by patient, doctor, or diagnosis..." 
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="max-w-md"
-        />
+        <Input placeholder="Search records..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} />
       </div>
 
       <Tabs defaultValue="all" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="all">All Records</TabsTrigger>
-          <TabsTrigger value="visits">Visits</TabsTrigger>
+          <TabsTrigger value="all">All</TabsTrigger>
+          <TabsTrigger value="consultations">Consultations</TabsTrigger>
           <TabsTrigger value="labs">Lab Results</TabsTrigger>
           <TabsTrigger value="prescriptions">Prescriptions</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="all" className="space-y-4">
-          {filteredRecords.map((record) => (
-            <Card key={record.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className={`p-3 rounded-full ${
-                      record.type === 'Visit' ? 'bg-blue-100' : 
-                      record.type === 'Lab Results' ? 'bg-green-100' : 
-                      record.type === 'Prescription' ? 'bg-purple-100' : 'bg-gray-100'
-                    }`}>
-                      {record.type === 'Visit' ? <Stethoscope className="h-5 w-5 text-blue-600" /> :
-                       record.type === 'Lab Results' ? <FlaskConical className="h-5 w-5 text-green-600" /> :
-                       record.type === 'Prescription' ? <Pill className="h-5 w-5 text-purple-600" /> :
-                       <FileText className="h-5 w-5 text-gray-600" />}
-                    </div>
-                    <div>
-                      <div className="flex items-center space-x-2">
-                        <h3 className="font-semibold">{record.patient}</h3>
-                        <span className="text-xs bg-gray-100 px-2 py-1 rounded">{record.type}</span>
-                      </div>
-                      <p className="text-sm text-muted-foreground flex items-center">
-                        <User className="h-3 w-3 mr-1" /> {record.doctor}
-                      </p>
-                      <p className="text-sm text-muted-foreground flex items-center">
-                        <Calendar className="h-3 w-3 mr-1" /> {record.date}
-                      </p>
-                      <p className="text-sm font-medium mt-1">{record.diagnosis}</p>
-                      <p className="text-sm text-muted-foreground">{record.notes}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Exported', description: 'Medical record exported as PDF.' })}>
-                    <Download className="h-4 w-4 mr-1" />
-                    Export
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="visits" className="space-y-4">
-          {filteredRecords.filter(r => r.type === 'Visit').map((record) => (
-            <Card key={record.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className="bg-blue-100 p-3 rounded-full">
-                      <Stethoscope className="h-5 w-5 text-blue-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{record.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{record.doctor}</p>
-                      <p className="text-sm text-muted-foreground">{record.date}</p>
-                      <p className="text-sm font-medium mt-1">{record.diagnosis}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Record Details', description: 'Opening full record details...' })}>View Details</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="labs" className="space-y-4">
-          {filteredRecords.filter(r => r.type === 'Lab Results').map((record) => (
-            <Card key={record.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className="bg-green-100 p-3 rounded-full">
-                      <FlaskConical className="h-5 w-5 text-green-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{record.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{record.doctor}</p>
-                      <p className="text-sm text-muted-foreground">{record.date}</p>
-                      <p className="text-sm font-medium mt-1">{record.diagnosis}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Lab Results', description: 'Loading lab result details...' })}>View Results</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="prescriptions" className="space-y-4">
-          {filteredRecords.filter(r => r.type === 'Prescription').map((record) => (
-            <Card key={record.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className="bg-purple-100 p-3 rounded-full">
-                      <Pill className="h-5 w-5 text-purple-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{record.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{record.doctor}</p>
-                      <p className="text-sm text-muted-foreground">{record.date}</p>
-                      <p className="text-sm font-medium mt-1">{record.diagnosis}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Prescription', description: 'Loading prescription details...' })}>View Prescription</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
+        <TabsContent value="all">{loading ? 'Loading records...' : renderRecords(filteredRecords)}</TabsContent>
+        <TabsContent value="consultations">{renderRecords(filteredRecords.filter((record) => record.record_type === 'consultation'))}</TabsContent>
+        <TabsContent value="labs">{renderRecords(filteredRecords.filter((record) => record.record_type === 'lab_result'))}</TabsContent>
+        <TabsContent value="prescriptions">{renderRecords(filteredRecords.filter((record) => record.record_type === 'prescription'))}</TabsContent>
       </Tabs>
     </div>
   )

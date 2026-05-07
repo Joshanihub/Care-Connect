@@ -24,7 +24,7 @@ export default async function SupabaseDemoPage() {
           </div>
         ) : organizations && organizations.length > 0 ? (
           <ul className="space-y-2">
-            {organizations.map((organization) => (
+            {organizations.map((organization: any) => (
               <li key={organization.id} className="flex items-center justify-between rounded border p-3">
                 <span className="font-medium">{organization.name}</span>
                 <span className="text-sm text-gray-500">{organization.type} · {organization.subscription_plan}</span>

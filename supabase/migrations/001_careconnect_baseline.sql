@@ -1,11 +1,315 @@
 -- CareConnect fresh-install Supabase baseline.
 -- Run on a new Supabase project. RLS is enabled on every application table.
 
-create extension if not exists "uuid-ossp";
-create extension if not exists "pgcrypto";
-create extension if not exists "postgis";
-create extension if not exists "vector";
+create schema if not exists extensions;
 
+create extension if not exists "uuid-ossp" with schema extensions;
+create extension if not exists "pgcrypto" with schema extensions;
+create extension if not exists "postgis" with schema extensions;
+create extension if not exists "vector" with schema extensions;
+
+-- Ensure extensions schema is in the search path
+alter database postgres set search_path to public, extensions;
+
+-- Create tables first
+create table if not exists public.organizations (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  slug text not null unique,
+  logo_url text,
+  type text not null check (type in ('clinic', 'hospital', 'individual', 'pharmacy', 'lab')),
+  subscription_plan text not null default 'free',
+  subscription_status text default 'active',
+  stripe_customer_id text,
+  stripe_subscription_id text,
+  settings jsonb not null default '{}',
+  metadata jsonb not null default '{}',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  organization_id uuid references public.organizations(id) on delete set null,
+  role text not null check (role in ('patient','doctor','nurse','admin','superadmin','pharmacist','lab_technician')),
+  first_name text not null,
+  last_name text not null,
+  avatar_url text,
+  phone text,
+  date_of_birth date,
+  gender text,
+  blood_type text,
+  nationality text,
+  id_number text,
+  emergency_contact jsonb not null default '{}',
+  address jsonb not null default '{}',
+  preferences jsonb not null default '{}',
+  onboarding_completed boolean not null default false,
+  is_verified boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.doctors (
+  id uuid primary key references public.profiles(id) on delete cascade,
+  organization_id uuid references public.organizations(id) on delete set null,
+  license_number text not null unique,
+  specializations text[] not null default '{}',
+  sub_specializations text[] default '{}',
+  qualifications jsonb[] default '{}',
+  years_of_experience int check (years_of_experience is null or years_of_experience >= 0),
+  languages text[] default '{}',
+  consultation_fee numeric(12,2),
+  telemedicine_fee numeric(12,2),
+  bio text,
+  availability_schedule jsonb not null default '{}',
+  avg_rating numeric(3,2) not null default 0,
+  total_reviews int not null default 0,
+  total_patients int not null default 0,
+  is_available_telemedicine boolean not null default false,
+  is_accepting_patients boolean not null default true,
+  location geometry(Point, 4326),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.patients (
+  id uuid primary key references public.profiles(id) on delete cascade,
+  organization_id uuid references public.organizations(id) on delete set null,
+  medical_record_number text not null unique,
+  insurance_provider text,
+  insurance_policy_number text,
+  allergies text[] default '{}',
+  chronic_conditions text[] default '{}',
+  current_medications jsonb[] default '{}',
+  family_history jsonb not null default '{}',
+  lifestyle_info jsonb not null default '{}',
+  preferred_doctor_id uuid references public.doctors(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.appointments (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  doctor_id uuid references public.doctors(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  appointment_type text not null check (appointment_type in ('in-person','telemedicine','home-visit')),
+  status text not null default 'pending' check (status in ('pending','confirmed','checked_in','in_progress','completed','cancelled','no_show','rescheduled')),
+  scheduled_at timestamptz not null,
+  duration_minutes int not null default 30 check (duration_minutes between 5 and 480),
+  reason_for_visit text,
+  symptoms text[] default '{}',
+  ai_triage_result jsonb not null default '{}',
+  priority text not null default 'normal' check (priority in ('low','normal','urgent','emergency')),
+  queue_number int,
+  waiting_room_token text,
+  video_room_url text,
+  consultation_notes text,
+  follow_up_required boolean not null default false,
+  follow_up_date date,
+  payment_status text not null default 'pending',
+  payment_amount numeric(12,2),
+  insurance_claim_id text,
+  cancellation_reason text,
+  metadata jsonb not null default '{}',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.medical_records (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  doctor_id uuid references public.doctors(id) on delete set null,
+  appointment_id uuid references public.appointments(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  record_type text not null check (record_type in ('consultation','lab_result','imaging','prescription','vaccination','surgery','referral')),
+  title text not null,
+  description text,
+  findings text,
+  diagnosis text[] default '{}',
+  icd_10_codes text[] default '{}',
+  attachments jsonb[] default '{}',
+  is_confidential boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.prescriptions (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  doctor_id uuid references public.doctors(id) on delete set null,
+  appointment_id uuid references public.appointments(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  medications jsonb[] not null,
+  diagnosis text,
+  notes text,
+  status text not null default 'active' check (status in ('active','dispensed','expired','cancelled')),
+  dispensed_at timestamptz,
+  pharmacy_id uuid references public.organizations(id) on delete set null,
+  qr_code text unique,
+  valid_until date,
+  refills_allowed int not null default 0 check (refills_allowed >= 0),
+  refills_used int not null default 0 check (refills_used >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.vital_signs (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  recorded_by uuid references public.profiles(id) on delete set null,
+  appointment_id uuid references public.appointments(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  temperature numeric(5,2),
+  blood_pressure_systolic int,
+  blood_pressure_diastolic int,
+  heart_rate int,
+  respiratory_rate int,
+  oxygen_saturation numeric(5,2),
+  weight numeric(6,2),
+  height numeric(6,2),
+  bmi numeric(6,2) generated always as (
+    case when height is null or height = 0 or weight is null then null
+    else weight / ((height / 100) * (height / 100)) end
+  ) stored,
+  blood_glucose numeric(6,2),
+  pain_level int check (pain_level between 0 and 10),
+  notes text,
+  recorded_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.reviews (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  doctor_id uuid references public.doctors(id) on delete cascade,
+  appointment_id uuid unique references public.appointments(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  rating int not null check (rating between 1 and 5),
+  categories jsonb not null default '{}',
+  comment text,
+  is_anonymous boolean not null default false,
+  is_verified boolean not null default true,
+  doctor_response text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete cascade,
+  organization_id uuid references public.organizations(id) on delete set null,
+  type text not null,
+  title text not null,
+  body text not null,
+  data jsonb not null default '{}',
+  channel text not null default 'in_app' check (channel in ('in_app','email','sms','push','whatsapp')),
+  is_read boolean not null default false,
+  sent_at timestamptz,
+  read_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.ai_conversations (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete cascade,
+  organization_id uuid references public.organizations(id) on delete set null,
+  session_id text,
+  messages jsonb[] not null default '{}',
+  context jsonb not null default '{}',
+  resolved boolean not null default false,
+  appointment_booked_id uuid references public.appointments(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.payments (
+  id uuid primary key default gen_random_uuid(),
+  appointment_id uuid references public.appointments(id) on delete set null,
+  patient_id uuid references public.patients(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  stripe_payment_intent_id text unique,
+  amount numeric(12,2) not null,
+  currency text not null default 'usd',
+  status text not null,
+  payment_method text,
+  insurance_covered numeric(12,2) not null default 0,
+  patient_paid numeric(12,2),
+  receipt_url text,
+  refunded_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.subscription_plans (
+  id uuid primary key default gen_random_uuid(),
+  name text not null unique,
+  description text,
+  price_monthly numeric(12,2),
+  price_yearly numeric(12,2),
+  stripe_price_id_monthly text,
+  stripe_price_id_yearly text,
+  features jsonb not null default '[]',
+  limits jsonb not null default '{}',
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.lab_orders (
+  id uuid primary key default gen_random_uuid(),
+  patient_id uuid references public.patients(id) on delete cascade,
+  doctor_id uuid references public.doctors(id) on delete set null,
+  appointment_id uuid references public.appointments(id) on delete set null,
+  organization_id uuid references public.organizations(id) on delete set null,
+  tests jsonb[] not null default '{}',
+  status text not null default 'ordered' check (status in ('ordered','sample_collected','processing','completed','cancelled')),
+  priority text not null default 'normal' check (priority in ('low','normal','urgent','emergency','routine','stat','critical')),
+  results jsonb not null default '{}',
+  result_file_url text,
+  lab_id uuid references public.organizations(id) on delete set null,
+  notes text,
+  ordered_at timestamptz not null default now(),
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists public.audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references public.profiles(id) on delete set null,
+  action text not null,
+  resource_type text not null,
+  resource_id uuid,
+  old_data jsonb,
+  new_data jsonb,
+  ip_address inet,
+  user_agent text,
+  created_at timestamptz not null default now()
+);
+
+-- Create indexes
+create index if not exists profiles_org_role_idx on public.profiles (organization_id, role);
+create index if not exists doctors_org_idx on public.doctors (organization_id);
+create index if not exists doctors_location_gist_idx on public.doctors using gist (location);
+create index if not exists patients_org_idx on public.patients (organization_id);
+create index if not exists appointments_org_scheduled_idx on public.appointments (organization_id, scheduled_at);
+create index if not exists appointments_patient_scheduled_idx on public.appointments (patient_id, scheduled_at);
+create index if not exists appointments_doctor_scheduled_idx on public.appointments (doctor_id, scheduled_at);
+create index if not exists medical_records_org_patient_idx on public.medical_records (organization_id, patient_id, created_at desc);
+create index if not exists prescriptions_org_patient_idx on public.prescriptions (organization_id, patient_id, created_at desc);
+create index if not exists vital_signs_patient_recorded_idx on public.vital_signs (patient_id, recorded_at desc);
+create index if not exists notifications_user_read_idx on public.notifications (user_id, is_read, created_at desc);
+create index if not exists payments_org_created_idx on public.payments (organization_id, created_at desc);
+create index if not exists lab_orders_org_status_idx on public.lab_orders (organization_id, status, ordered_at desc);
+create index if not exists audit_logs_user_created_idx on public.audit_logs (user_id, created_at desc);
+create index if not exists audit_logs_resource_idx on public.audit_logs (resource_type, resource_id);
+
+-- Create functions after tables exist
 create or replace function public.current_role()
 returns text
 language sql
@@ -50,302 +354,6 @@ as $$
     )
 $$;
 
-create table public.organizations (
-  id uuid primary key default gen_random_uuid(),
-  name text not null,
-  slug text not null unique,
-  logo_url text,
-  type text not null check (type in ('clinic', 'hospital', 'individual', 'pharmacy', 'lab')),
-  subscription_plan text not null default 'free',
-  subscription_status text default 'active',
-  stripe_customer_id text,
-  stripe_subscription_id text,
-  settings jsonb not null default '{}',
-  metadata jsonb not null default '{}',
-  is_active boolean not null default true,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.profiles (
-  id uuid primary key references auth.users(id) on delete cascade,
-  organization_id uuid references public.organizations(id) on delete set null,
-  role text not null check (role in ('patient','doctor','nurse','admin','superadmin','pharmacist','lab_technician')),
-  first_name text not null,
-  last_name text not null,
-  avatar_url text,
-  phone text,
-  date_of_birth date,
-  gender text,
-  blood_type text,
-  nationality text,
-  id_number text,
-  emergency_contact jsonb not null default '{}',
-  address jsonb not null default '{}',
-  preferences jsonb not null default '{}',
-  onboarding_completed boolean not null default false,
-  is_verified boolean not null default false,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.doctors (
-  id uuid primary key references public.profiles(id) on delete cascade,
-  organization_id uuid references public.organizations(id) on delete set null,
-  license_number text not null unique,
-  specializations text[] not null default '{}',
-  sub_specializations text[] default '{}',
-  qualifications jsonb[] default '{}',
-  years_of_experience int check (years_of_experience is null or years_of_experience >= 0),
-  languages text[] default '{}',
-  consultation_fee numeric(12,2),
-  telemedicine_fee numeric(12,2),
-  bio text,
-  availability_schedule jsonb not null default '{}',
-  avg_rating numeric(3,2) not null default 0,
-  total_reviews int not null default 0,
-  total_patients int not null default 0,
-  is_available_telemedicine boolean not null default false,
-  is_accepting_patients boolean not null default true,
-  location geometry(Point, 4326),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.patients (
-  id uuid primary key references public.profiles(id) on delete cascade,
-  organization_id uuid references public.organizations(id) on delete set null,
-  medical_record_number text not null unique,
-  insurance_provider text,
-  insurance_policy_number text,
-  allergies text[] default '{}',
-  chronic_conditions text[] default '{}',
-  current_medications jsonb[] default '{}',
-  family_history jsonb not null default '{}',
-  lifestyle_info jsonb not null default '{}',
-  preferred_doctor_id uuid references public.doctors(id) on delete set null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.appointments (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  doctor_id uuid references public.doctors(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  appointment_type text not null check (appointment_type in ('in-person','telemedicine','home-visit')),
-  status text not null default 'pending' check (status in ('pending','confirmed','checked_in','in_progress','completed','cancelled','no_show','rescheduled')),
-  scheduled_at timestamptz not null,
-  duration_minutes int not null default 30 check (duration_minutes between 5 and 480),
-  reason_for_visit text,
-  symptoms text[] default '{}',
-  ai_triage_result jsonb not null default '{}',
-  priority text not null default 'normal' check (priority in ('low','normal','urgent','emergency')),
-  queue_number int,
-  waiting_room_token text,
-  video_room_url text,
-  consultation_notes text,
-  follow_up_required boolean not null default false,
-  follow_up_date date,
-  payment_status text not null default 'pending',
-  payment_amount numeric(12,2),
-  insurance_claim_id text,
-  cancellation_reason text,
-  metadata jsonb not null default '{}',
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.medical_records (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  doctor_id uuid references public.doctors(id) on delete set null,
-  appointment_id uuid references public.appointments(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  record_type text not null check (record_type in ('consultation','lab_result','imaging','prescription','vaccination','surgery','referral')),
-  title text not null,
-  description text,
-  findings text,
-  diagnosis text[] default '{}',
-  icd_10_codes text[] default '{}',
-  attachments jsonb[] default '{}',
-  is_confidential boolean not null default false,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.prescriptions (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  doctor_id uuid references public.doctors(id) on delete set null,
-  appointment_id uuid references public.appointments(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  medications jsonb[] not null,
-  diagnosis text,
-  notes text,
-  status text not null default 'active' check (status in ('active','dispensed','expired','cancelled')),
-  dispensed_at timestamptz,
-  pharmacy_id uuid references public.organizations(id) on delete set null,
-  qr_code text unique,
-  valid_until date,
-  refills_allowed int not null default 0 check (refills_allowed >= 0),
-  refills_used int not null default 0 check (refills_used >= 0),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.vital_signs (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  recorded_by uuid references public.profiles(id) on delete set null,
-  appointment_id uuid references public.appointments(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  temperature numeric(5,2),
-  blood_pressure_systolic int,
-  blood_pressure_diastolic int,
-  heart_rate int,
-  respiratory_rate int,
-  oxygen_saturation numeric(5,2),
-  weight numeric(6,2),
-  height numeric(6,2),
-  bmi numeric(6,2) generated always as (
-    case when height is null or height = 0 or weight is null then null
-    else weight / ((height / 100) * (height / 100)) end
-  ) stored,
-  blood_glucose numeric(6,2),
-  pain_level int check (pain_level between 0 and 10),
-  notes text,
-  recorded_at timestamptz not null default now(),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.reviews (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  doctor_id uuid references public.doctors(id) on delete cascade,
-  appointment_id uuid unique references public.appointments(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  rating int not null check (rating between 1 and 5),
-  categories jsonb not null default '{}',
-  comment text,
-  is_anonymous boolean not null default false,
-  is_verified boolean not null default true,
-  doctor_response text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.notifications (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references public.profiles(id) on delete cascade,
-  organization_id uuid references public.organizations(id) on delete set null,
-  type text not null,
-  title text not null,
-  body text not null,
-  data jsonb not null default '{}',
-  channel text not null default 'in_app' check (channel in ('in_app','email','sms','push','whatsapp')),
-  is_read boolean not null default false,
-  sent_at timestamptz,
-  read_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.ai_conversations (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references public.profiles(id) on delete cascade,
-  organization_id uuid references public.organizations(id) on delete set null,
-  session_id text,
-  messages jsonb[] not null default '{}',
-  context jsonb not null default '{}',
-  resolved boolean not null default false,
-  appointment_booked_id uuid references public.appointments(id) on delete set null,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.payments (
-  id uuid primary key default gen_random_uuid(),
-  appointment_id uuid references public.appointments(id) on delete set null,
-  patient_id uuid references public.patients(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  stripe_payment_intent_id text unique,
-  amount numeric(12,2) not null,
-  currency text not null default 'usd',
-  status text not null,
-  payment_method text,
-  insurance_covered numeric(12,2) not null default 0,
-  patient_paid numeric(12,2),
-  receipt_url text,
-  refunded_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.subscription_plans (
-  id uuid primary key default gen_random_uuid(),
-  name text not null unique,
-  description text,
-  price_monthly numeric(12,2),
-  price_yearly numeric(12,2),
-  stripe_price_id_monthly text,
-  stripe_price_id_yearly text,
-  features jsonb not null default '[]',
-  limits jsonb not null default '{}',
-  is_active boolean not null default true,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.lab_orders (
-  id uuid primary key default gen_random_uuid(),
-  patient_id uuid references public.patients(id) on delete cascade,
-  doctor_id uuid references public.doctors(id) on delete set null,
-  appointment_id uuid references public.appointments(id) on delete set null,
-  organization_id uuid references public.organizations(id) on delete set null,
-  tests jsonb[] not null default '{}',
-  status text not null default 'ordered' check (status in ('ordered','sample_collected','processing','completed','cancelled')),
-  priority text not null default 'normal' check (priority in ('low','normal','urgent','emergency','routine','stat','critical')),
-  results jsonb not null default '{}',
-  result_file_url text,
-  lab_id uuid references public.organizations(id) on delete set null,
-  notes text,
-  ordered_at timestamptz not null default now(),
-  completed_at timestamptz,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.audit_logs (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid references public.profiles(id) on delete set null,
-  action text not null,
-  resource_type text not null,
-  resource_id uuid,
-  old_data jsonb,
-  new_data jsonb,
-  ip_address inet,
-  user_agent text,
-  created_at timestamptz not null default now()
-);
-
-create index on public.profiles (organization_id, role);
-create index on public.doctors (organization_id);
-create index on public.doctors using gist (location);
-create index on public.patients (organization_id);
-create index on public.appointments (organization_id, scheduled_at);
-create index on public.appointments (patient_id, scheduled_at);
-create index on public.appointments (doctor_id, scheduled_at);
-create index on public.medical_records (organization_id, patient_id, created_at desc);
-create index on public.prescriptions (organization_id, patient_id, created_at desc);
-create index on public.vital_signs (patient_id, recorded_at desc);
-create index on public.notifications (user_id, is_read, created_at desc);
-create index on public.payments (organization_id, created_at desc);
-create index on public.lab_orders (organization_id, status, ordered_at desc);
-create index on public.audit_logs (user_id, created_at desc);
-create index on public.audit_logs (resource_type, resource_id);
-
 create or replace function public.set_updated_at()
 returns trigger
 language plpgsql
@@ -384,6 +392,7 @@ begin
 end;
 $$;
 
+-- Create triggers
 do $$
 declare
   table_name text;
@@ -393,6 +402,7 @@ begin
     'vital_signs','reviews','notifications','ai_conversations','payments','subscription_plans','lab_orders'
   ]
   loop
+    execute format('drop trigger if exists set_%I_updated_at on public.%I', table_name, table_name);
     execute format('create trigger set_%I_updated_at before update on public.%I for each row execute function public.set_updated_at()', table_name, table_name);
   end loop;
 
@@ -401,10 +411,12 @@ begin
     'reviews','notifications','ai_conversations','payments','lab_orders'
   ]
   loop
+    execute format('drop trigger if exists audit_%I on public.%I', table_name, table_name);
     execute format('create trigger audit_%I after insert or update or delete on public.%I for each row execute function public.audit_row_change()', table_name, table_name);
   end loop;
 end $$;
 
+-- Enable RLS
 alter table public.organizations enable row level security;
 alter table public.profiles enable row level security;
 alter table public.doctors enable row level security;
@@ -420,6 +432,26 @@ alter table public.payments enable row level security;
 alter table public.subscription_plans enable row level security;
 alter table public.lab_orders enable row level security;
 alter table public.audit_logs enable row level security;
+
+-- Create RLS policies
+-- First, drop existing policies for idempotent execution
+do $$
+declare
+  r record;
+begin
+  for r in (
+    select policyname, tablename 
+    from pg_policies 
+    where schemaname = 'public' 
+    and tablename in (
+      'organizations','profiles','doctors','patients','appointments','medical_records',
+      'prescriptions','vital_signs','reviews','notifications','ai_conversations',
+      'payments','subscription_plans','lab_orders','audit_logs'
+    )
+  ) loop
+    execute format('drop policy if exists %I on public.%I', r.policyname, r.tablename);
+  end loop;
+end $$;
 
 create policy organizations_select on public.organizations for select using (is_active or public.is_platform_admin());
 create policy organizations_insert on public.organizations for insert with check (auth.uid() is not null);
@@ -517,6 +549,7 @@ create policy lab_orders_delete on public.lab_orders for delete using (public.is
 create policy audit_logs_select on public.audit_logs for select using (user_id = auth.uid() or public.current_role() in ('admin','superadmin'));
 create policy audit_logs_insert on public.audit_logs for insert with check (auth.uid() is not null or public.is_platform_admin());
 
+-- Insert subscription plans
 insert into public.subscription_plans (name, description, price_monthly, price_yearly, features, limits)
 values
   ('Free', 'Basic scheduling for solo practices getting started.', 0, 0,

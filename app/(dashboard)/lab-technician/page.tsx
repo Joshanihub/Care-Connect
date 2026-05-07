@@ -1,209 +1,99 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
 import { toast } from '@/hooks/use-toast'
-import { FlaskConical, AlertTriangle, CheckCircle, Clock, Users, FileText, Microscope } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, FileText, FlaskConical, Microscope } from 'lucide-react'
 
 export default function LabTechnicianDashboard() {
-  const [tests, setTests] = useState([
-    { id: 1, name: 'Sarah Miller - Blood Test', ordered: 'Dr. Sarah Johnson', priority: 'STAT', status: 'pending' },
-    { id: 2, name: 'John Smith - Urinalysis', ordered: 'Dr. Michael Chen', priority: 'High', status: 'pending' },
-    { id: 3, name: 'Emily Johnson - Lipid Panel', ordered: 'Dr. Emily Davis', priority: 'Normal', status: 'pending' },
-  ])
+  const supabase = createClient()
+  const { profile } = useAuth()
+  const [orders, setOrders] = useState<any[]>([])
+  const [patients, setPatients] = useState<any[]>([])
 
-  const processTest = (id: number) => {
-    setTests(tests.map(t => t.id === id ? { ...t, status: 'processing' } : t))
-    toast({ title: 'Test Processing', description: 'Sample is now being processed.' })
+  const names = useMemo(() => new Map(patients.map((patient) => [patient.id, `${patient.first_name} ${patient.last_name}`])), [patients])
+
+  const loadData = async () => {
+    let query = supabase.from('lab_orders').select('*').order('ordered_at', { ascending: false }).limit(50)
+    if (profile?.organization_id) query = query.eq('organization_id', profile.organization_id)
+    const [{ data: rows, error }, { data: patientRows }] = await Promise.all([
+      query,
+      supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
+    ])
+    if (error) toast({ title: 'Could not load lab orders', description: error.message, variant: 'destructive' })
+    setOrders(rows || [])
+    setPatients(patientRows || [])
   }
+
+  useEffect(() => {
+    loadData()
+  }, [profile?.organization_id])
+
+  const updateStatus = async (id: string, status: string) => {
+    const payload: any = { status }
+    if (status === 'completed') payload.completed_at = new Date().toISOString()
+    const { error } = await supabase.from('lab_orders').update(payload).eq('id', id)
+    if (error) {
+      toast({ title: 'Lab order update failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    toast({ title: 'Lab order updated', description: 'The lab order status was saved to Supabase.' })
+    await loadData()
+  }
+
+  const pending = orders.filter((order) => ['ordered', 'sample_collected', 'processing'].includes(order.status))
+  const completedToday = orders.filter((order) => order.completed_at && new Date(order.completed_at).toDateString() === new Date().toDateString())
+  const critical = orders.filter((order) => ['urgent', 'emergency', 'stat', 'critical'].includes(order.priority))
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Lab Technician Dashboard</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => toast({ title: 'Test Queue', description: 'Viewing full test queue.' })}>View Queue</Button>
-          <Button onClick={() => toast({ title: 'Process Sample', description: 'Scan sample to begin processing.' })}>Process Sample</Button>
-        </div>
+        <Button variant="outline" onClick={loadData}>Refresh Queue</Button>
       </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Tests</CardTitle>
-            <FlaskConical className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">18</div>
-            <p className="text-xs text-muted-foreground">5 urgent</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Completed Today</CardTitle>
-            <CheckCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">32</div>
-            <p className="text-xs text-muted-foreground">+8 from yesterday</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Critical Results</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">3</div>
-            <p className="text-xs text-muted-foreground">Awaiting review</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg. Turnaround</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">2.5 hrs</div>
-            <p className="text-xs text-muted-foreground">Within SLA</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Pending Tests</CardTitle><FlaskConical className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{pending.length}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Completed Today</CardTitle><CheckCircle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{completedToday.length}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Critical Priority</CardTitle><AlertTriangle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{critical.length}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Avg. Turnaround</CardTitle><Clock className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">Live</div></CardContent></Card>
       </div>
 
-      {/* Test Queue */}
       <Card>
-        <CardHeader>
-          <CardTitle>Pending Test Queue</CardTitle>
-        </CardHeader>
+        <CardHeader><CardTitle>Lab Order Queue</CardTitle></CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg bg-red-50">
-              <div className="flex items-center space-x-4">
-                <AlertTriangle className="h-5 w-5 text-red-600" />
-                <div>
-                  <p className="font-medium">Sarah Miller - Blood Test</p>
-                  <p className="text-sm text-muted-foreground">Ordered by: Dr. Sarah Johnson | Priority: STAT</p>
-                  <p className="text-sm text-muted-foreground">Tests: CBC, BMP, Cardiac Enzymes</p>
+            {orders.length === 0 && <p className="text-center text-muted-foreground">No lab orders found.</p>}
+            {orders.map((order) => (
+              <div key={order.id} className="flex flex-col gap-3 rounded-lg border p-4 md:flex-row md:items-center md:justify-between">
+                <div className="flex items-start gap-4">
+                  <FlaskConical className="mt-1 h-5 w-5 text-sky-700" />
+                  <div>
+                    <p className="font-medium">{names.get(order.patient_id) || 'Patient'} · Order #{order.id.slice(0, 8)}</p>
+                    <p className="text-sm text-muted-foreground">{(order.tests || []).map((test: any) => test.test_type || test.name).filter(Boolean).join(', ') || 'Lab tests'}</p>
+                    <p className="text-sm text-muted-foreground">Ordered {new Date(order.ordered_at).toLocaleString()}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="outline">{order.priority}</Badge>
+                  <Badge>{order.status.replace('_', ' ')}</Badge>
+                  {order.status === 'ordered' && <Button size="sm" onClick={() => updateStatus(order.id, 'sample_collected')}>Collect Sample</Button>}
+                  {order.status === 'sample_collected' && <Button size="sm" onClick={() => updateStatus(order.id, 'processing')}>Process</Button>}
+                  {order.status === 'processing' && <Button size="sm" onClick={() => updateStatus(order.id, 'completed')}>Complete</Button>}
                 </div>
               </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">STAT</span>
-                <Button size="sm" onClick={() => processTest(1)}>Process Now</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg bg-yellow-50">
-              <div className="flex items-center space-x-4">
-                <FlaskConical className="h-5 w-5 text-yellow-600" />
-                <div>
-                  <p className="font-medium">John Smith - Urinalysis</p>
-                  <p className="text-sm text-muted-foreground">Ordered by: Dr. Michael Chen | Priority: High</p>
-                  <p className="text-sm text-muted-foreground">Tests: UA, Culture & Sensitivity</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">High</span>
-                <Button size="sm" onClick={() => processTest(2)}>Process</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <FlaskConical className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-medium">Emily Johnson - Lipid Panel</p>
-                  <p className="text-sm text-muted-foreground">Ordered by: Dr. Emily Davis | Priority: Normal</p>
-                  <p className="text-sm text-muted-foreground">Tests: Lipid Panel, HbA1c</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded">Normal</span>
-                <Button size="sm" variant="outline" onClick={() => processTest(3)}>Queue</Button>
-              </div>
-            </div>
+            ))}
           </div>
         </CardContent>
       </Card>
 
-      {/* Equipment & Results */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Microscope className="h-5 w-5" />
-              Equipment Status
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Hematology Analyzer</p>
-                  <p className="text-sm text-muted-foreground">Last calibrated: Today 8:00 AM</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="text-sm text-green-700">Operational</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-green-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Chemistry Analyzer</p>
-                  <p className="text-sm text-muted-foreground">Last calibrated: Today 8:30 AM</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                  <span className="text-sm text-green-700">Operational</span>
-                </div>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Centrifuge #2</p>
-                  <p className="text-sm text-muted-foreground">Maintenance due in 2 days</p>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                  <span className="text-sm text-yellow-700">Maintenance Due</span>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <FileText className="h-5 w-5" />
-              Recent Results
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Robert Davis - Blood Work</p>
-                  <p className="text-sm text-muted-foreground">Completed: 10:30 AM | All normal</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Lab Results', description: 'Opening result details...' })}>View</Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Lisa Wilson - CBC</p>
-                  <p className="text-sm text-muted-foreground">Completed: 11:00 AM | Abnormal WBC</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Lab Results', description: 'Opening result details...' })}>View</Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Michael Brown - Lipid Panel</p>
-                  <p className="text-sm text-muted-foreground">Completed: 11:45 AM | Elevated LDL</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Lab Results', description: 'Opening result details...' })}>View</Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Microscope className="h-5 w-5" />Equipment Status</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">No equipment table exists in the current schema. Add one before surfacing equipment state.</CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><FileText className="h-5 w-5" />Recent Results</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>Completed today: {completedToday.length}</p><p>Total visible orders: {orders.length}</p><p>Critical priority: {critical.length}</p></CardContent></Card>
       </div>
     </div>
   )

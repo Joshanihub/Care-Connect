@@ -1,200 +1,96 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { Badge } from '@/components/ui/badge'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
 import { toast } from '@/hooks/use-toast'
-import { Pill, AlertTriangle, CheckCircle, Clock, Users, Package, TrendingUp } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, Package, Pill, TrendingUp } from 'lucide-react'
 
 export default function PharmacistDashboard() {
-  const [prescriptions, setPrescriptions] = useState([
-    { id: 1, patient: 'John Smith - Rx #12345', med: 'Lisinopril 10mg - 90 tablets', doctor: 'Dr. Sarah Johnson', status: 'pending' },
-    { id: 2, patient: 'Emily Johnson - Rx #12346', med: 'Amoxicillin 500mg - 21 capsules', doctor: 'Dr. Michael Chen', status: 'pending' },
-    { id: 3, patient: 'Robert Davis - Rx #12347', med: 'Atorvastatin 20mg - 90 tablets', doctor: 'Dr. Emily Davis', status: 'pending' },
-  ])
+  const supabase = createClient()
+  const { profile } = useAuth()
+  const [prescriptions, setPrescriptions] = useState<any[]>([])
+  const [patients, setPatients] = useState<any[]>([])
 
-  const dispense = (id: number) => {
-    setPrescriptions(prescriptions.map(p => p.id === id ? { ...p, status: 'dispensed' } : p))
-    toast({ title: 'Prescription Dispensed', description: 'Medication has been dispensed successfully.' })
+  const names = useMemo(() => new Map(patients.map((patient) => [patient.id, `${patient.first_name} ${patient.last_name}`])), [patients])
+
+  const loadData = async () => {
+    let query = supabase.from('prescriptions').select('*').order('created_at', { ascending: false }).limit(50)
+    if (profile?.organization_id) query = query.eq('organization_id', profile.organization_id)
+    const [{ data: rows, error }, { data: patientRows }] = await Promise.all([
+      query,
+      supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
+    ])
+    if (error) toast({ title: 'Could not load prescriptions', description: error.message, variant: 'destructive' })
+    setPrescriptions(rows || [])
+    setPatients(patientRows || [])
   }
+
+  useEffect(() => {
+    loadData()
+  }, [profile?.organization_id])
+
+  const dispense = async (id: string) => {
+    const { error } = await supabase.from('prescriptions').update({ status: 'dispensed', dispensed_at: new Date().toISOString() }).eq('id', id)
+    if (error) {
+      toast({ title: 'Dispense failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    toast({ title: 'Prescription dispensed', description: 'The prescription status was updated in Supabase.' })
+    await loadData()
+  }
+
+  const pending = prescriptions.filter((prescription) => prescription.status === 'active')
+  const dispensedToday = prescriptions.filter((prescription) => prescription.dispensed_at && new Date(prescription.dispensed_at).toDateString() === new Date().toDateString())
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Pharmacist Dashboard</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => toast({ title: 'Inventory Report', description: 'Generating inventory report...' })}>Inventory Report</Button>
-          <Button onClick={() => toast({ title: 'Dispense', description: 'Scan prescription to dispense.' })}>Dispense Prescription</Button>
-        </div>
+        <Button variant="outline" onClick={loadData}>Refresh Queue</Button>
       </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Prescriptions</CardTitle>
-            <Pill className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">12</div>
-            <p className="text-xs text-muted-foreground">3 urgent</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Dispensed Today</CardTitle>
-            <CheckCircle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">28</div>
-            <p className="text-xs text-muted-foreground">+5 from yesterday</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Low Stock Alerts</CardTitle>
-            <AlertTriangle className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">5</div>
-            <p className="text-xs text-muted-foreground">Action needed</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg. Wait Time</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">8 min</div>
-            <p className="text-xs text-muted-foreground">Within target</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Pending Prescriptions</CardTitle><Pill className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{pending.length}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Dispensed Today</CardTitle><CheckCircle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">{dispensedToday.length}</div></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Low Stock Alerts</CardTitle><AlertTriangle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">0</div><p className="text-xs text-muted-foreground">Wire inventory table to enable alerts</p></CardContent></Card>
+        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Avg. Wait Time</CardTitle><Clock className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">Live</div></CardContent></Card>
       </div>
 
-      {/* Pending Prescriptions */}
       <Card>
-        <CardHeader>
-          <CardTitle>Pending Prescriptions</CardTitle>
-        </CardHeader>
+        <CardHeader><CardTitle>Prescription Queue</CardTitle></CardHeader>
         <CardContent>
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg bg-yellow-50">
-              <div className="flex items-center space-x-4">
-                <AlertTriangle className="h-5 w-5 text-yellow-600" />
-                <div>
-                  <p className="font-medium">John Smith - Rx #12345</p>
-                  <p className="text-sm text-muted-foreground">Lisinopril 10mg - 90 tablets</p>
-                  <p className="text-sm text-muted-foreground">Prescribed by: Dr. Sarah Johnson</p>
+            {prescriptions.length === 0 && <p className="text-center text-muted-foreground">No prescriptions found.</p>}
+            {prescriptions.map((prescription) => {
+              const medication = prescription.medications?.[0] || {}
+              return (
+                <div key={prescription.id} className="flex flex-col gap-3 rounded-lg border p-4 md:flex-row md:items-center md:justify-between">
+                  <div className="flex items-start gap-4">
+                    <Pill className="mt-1 h-5 w-5 text-sky-700" />
+                    <div>
+                      <p className="font-medium">{names.get(prescription.patient_id) || 'Patient'} · Rx #{prescription.id.slice(0, 8)}</p>
+                      <p className="text-sm text-muted-foreground">{medication.name || 'Medication'} {medication.dosage || ''} {medication.quantity ? `· ${medication.quantity}` : ''}</p>
+                      <p className="text-sm text-muted-foreground">Issued {new Date(prescription.created_at).toLocaleDateString()}</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Badge variant={prescription.status === 'active' ? 'default' : 'outline'}>{prescription.status}</Badge>
+                    {prescription.status !== 'dispensed' && <Button size="sm" onClick={() => dispense(prescription.id)}>Dispense</Button>}
+                  </div>
                 </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-xs bg-yellow-100 text-yellow-800 px-2 py-1 rounded">Urgent</span>
-                <Button size="sm" onClick={() => dispense(1)}>Dispense</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <Pill className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-medium">Emily Johnson - Rx #12346</p>
-                  <p className="text-sm text-muted-foreground">Amoxicillin 500mg - 21 capsules</p>
-                  <p className="text-sm text-muted-foreground">Prescribed by: Dr. Michael Chen</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Verified', description: 'Prescription verified by pharmacist.' })}>Verify</Button>
-                <Button size="sm" onClick={() => dispense(1)}>Dispense</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <Pill className="h-5 w-5 text-blue-600" />
-                <div>
-                  <p className="font-medium">Robert Davis - Rx #12347</p>
-                  <p className="text-sm text-muted-foreground">Atorvastatin 20mg - 90 tablets</p>
-                  <p className="text-sm text-muted-foreground">Prescribed by: Dr. Emily Davis</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Verified', description: 'Prescription verified by pharmacist.' })}>Verify</Button>
-                <Button size="sm" onClick={() => dispense(1)}>Dispense</Button>
-              </div>
-            </div>
+              )
+            })}
           </div>
         </CardContent>
       </Card>
 
-      {/* Inventory & Alerts */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <Package className="h-5 w-5" />
-              Inventory Alerts
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-red-50 rounded-lg">
-                <div>
-                  <p className="font-medium text-red-800">Amoxicillin 500mg</p>
-                  <p className="text-sm text-red-600">Only 15 units remaining (Min: 50)</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Order Placed', description: 'Restock order submitted to supplier.' })}>Order</Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-                <div>
-                  <p className="font-medium text-yellow-800">Lisinopril 10mg</p>
-                  <p className="text-sm text-yellow-600">Only 30 units remaining (Min: 100)</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Order Placed', description: 'Restock order submitted to supplier.' })}>Order</Button>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-yellow-50 rounded-lg">
-                <div>
-                  <p className="font-medium text-yellow-800">Metformin 500mg</p>
-                  <p className="text-sm text-yellow-600">Only 45 units remaining (Min: 80)</p>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Order Placed', description: 'Restock order submitted to supplier.' })}>Order</Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5" />
-              Today's Dispensing Summary
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Total Prescriptions</p>
-                  <p className="text-sm text-muted-foreground">28 dispensed</p>
-                </div>
-                <span className="text-lg font-bold text-green-600">+12%</span>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Average Processing Time</p>
-                  <p className="text-sm text-muted-foreground">8 minutes</p>
-                </div>
-                <span className="text-lg font-bold text-green-600">-2 min</span>
-              </div>
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Patient Satisfaction</p>
-                  <p className="text-sm text-muted-foreground">4.8/5.0</p>
-                </div>
-                <span className="text-lg font-bold text-green-600">+0.3</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Package className="h-5 w-5" />Inventory Alerts</CardTitle></CardHeader><CardContent className="text-sm text-muted-foreground">No inventory table exists in the current schema. Add one before surfacing stock reorder actions.</CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><TrendingUp className="h-5 w-5" />Dispensing Summary</CardTitle></CardHeader><CardContent className="space-y-2 text-sm"><p>Total prescriptions: {prescriptions.length}</p><p>Dispensed today: {dispensedToday.length}</p><p>Pending: {pending.length}</p></CardContent></Card>
       </div>
     </div>
   )

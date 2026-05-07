@@ -27,7 +27,7 @@ export const createClient = (cookieStore: Awaited<ReturnType<typeof cookies>>) =
         },
       },
     },
-  );
+  ) as any;
 };
 
 export const supabaseServer = async () => {

@@ -1,150 +1,196 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { Pill, Search, Plus, Calendar, User, AlertTriangle, CheckCircle, Printer, QrCode } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { Calendar, Pill, Plus, QrCode, Search, User } from 'lucide-react'
 
 export default function PrescriptionsPage() {
+  const supabase = createClient()
+  const { user, profile } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
+  const [prescriptions, setPrescriptions] = useState<any[]>([])
+  const [patients, setPatients] = useState<any[]>([])
+  const [doctors, setDoctors] = useState<any[]>([])
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [form, setForm] = useState({
+    patient_id: '',
+    doctor_id: '',
+    medication: '',
+    dosage: '',
+    frequency: '',
+    duration: '',
+    quantity: '',
+    diagnosis: '',
+    notes: '',
+  })
 
-  const prescriptions = [
-    { id: 1, patient: 'John Smith', medication: 'Lisinopril', dosage: '10mg', frequency: 'Once daily', prescribedBy: 'Dr. Sarah Johnson', date: '2026-05-07', expiry: '2026-08-07', status: 'active', quantity: '90 tablets' },
-    { id: 2, patient: 'Emily Johnson', medication: 'Amoxicillin', dosage: '500mg', frequency: 'Three times daily', prescribedBy: 'Dr. Michael Chen', date: '2026-05-05', expiry: '2026-05-19', status: 'active', quantity: '21 capsules' },
-    { id: 3, patient: 'Robert Davis', medication: 'Atorvastatin', dosage: '20mg', frequency: 'Once daily at bedtime', prescribedBy: 'Dr. Emily Davis', date: '2026-04-28', expiry: '2026-07-28', status: 'active', quantity: '90 tablets' },
-    { id: 4, patient: 'Lisa Wilson', medication: 'Ibuprofen', dosage: '400mg', frequency: 'As needed', prescribedBy: 'Dr. James Wilson', date: '2026-04-20', expiry: '2026-05-20', status: 'completed', quantity: '30 tablets' },
-    { id: 5, patient: 'Michael Brown', medication: 'Metformin', dosage: '500mg', frequency: 'Twice daily with meals', prescribedBy: 'Dr. Sarah Johnson', date: '2026-04-15', expiry: '2026-07-15', status: 'active', quantity: '180 tablets' },
-  ]
+  const names = useMemo(() => {
+    const map = new Map<string, string>()
+    ;[...patients, ...doctors].forEach((person) => map.set(person.id, `${person.first_name} ${person.last_name}`))
+    return map
+  }, [patients, doctors])
 
-  const filteredPrescriptions = prescriptions.filter(rx => 
-    rx.patient.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    rx.medication.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    rx.prescribedBy.toLowerCase().includes(searchTerm.toLowerCase())
-  )
+  const loadData = async () => {
+    if (!user) return
+    setLoading(true)
+    let query = supabase.from('prescriptions').select('*').order('created_at', { ascending: false })
+    if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
+    if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
+    if (profile?.organization_id && ['admin', 'pharmacist'].includes(profile.role)) query = query.eq('organization_id', profile.organization_id)
+
+    const [{ data: rows, error }, { data: patientRows }, { data: doctorRows }] = await Promise.all([
+      query,
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'patient').order('last_name'),
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'doctor').order('last_name'),
+    ])
+
+    if (error) toast({ title: 'Could not load prescriptions', description: error.message, variant: 'destructive' })
+    setPrescriptions(rows || [])
+    setPatients(patientRows || [])
+    setDoctors(doctorRows || [])
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [user?.id, profile?.role, profile?.organization_id])
+
+  const filteredPrescriptions = prescriptions.filter((rx) => {
+    const meds = (rx.medications || []).map((med: any) => `${med.name} ${med.dosage}`).join(' ')
+    return `${names.get(rx.patient_id) || ''} ${names.get(rx.doctor_id) || ''} ${meds} ${rx.diagnosis || ''}`.toLowerCase().includes(searchTerm.toLowerCase())
+  })
+
+  const createPrescription = async () => {
+    if (!form.patient_id || !form.medication || !form.dosage || !form.frequency) {
+      toast({ title: 'Missing prescription details', description: 'Patient, medication, dosage, and frequency are required.', variant: 'destructive' })
+      return
+    }
+
+    const validUntil = new Date()
+    validUntil.setDate(validUntil.getDate() + 30)
+
+    const { error } = await supabase.from('prescriptions').insert({
+      patient_id: form.patient_id,
+      doctor_id: form.doctor_id || (profile?.role === 'doctor' ? user?.id : null),
+      organization_id: profile?.organization_id,
+      medications: [{
+        name: form.medication,
+        dosage: form.dosage,
+        frequency: form.frequency,
+        duration: form.duration,
+        quantity: form.quantity,
+        instructions: form.notes,
+      }],
+      diagnosis: form.diagnosis,
+      notes: form.notes,
+      status: 'active',
+      qr_code: `RX-${crypto.randomUUID()}`,
+      valid_until: validUntil.toISOString().slice(0, 10),
+    })
+
+    if (error) {
+      toast({ title: 'Prescription failed', description: error.message, variant: 'destructive' })
+      return
+    }
+
+    toast({ title: 'Prescription created', description: 'The prescription was saved to Supabase.' })
+    setOpen(false)
+    await loadData()
+  }
+
+  const updateStatus = async (id: string, status: string) => {
+    const { error } = await supabase
+      .from('prescriptions')
+      .update({ status, dispensed_at: status === 'dispensed' ? new Date().toISOString() : null })
+      .eq('id', id)
+    if (error) {
+      toast({ title: 'Update failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    await loadData()
+  }
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Prescriptions</h1>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              New Prescription
-            </Button>
-          </DialogTrigger>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />New Prescription</Button></DialogTrigger>
           <DialogContent className="max-w-lg">
-            <DialogHeader>
-              <DialogTitle>Create New Prescription</DialogTitle>
-            </DialogHeader>
+            <DialogHeader><DialogTitle>Create Prescription</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>Patient Name</Label>
-                <Input placeholder="Select patient" />
-              </div>
-              <div className="space-y-2">
-                <Label>Medication Name</Label>
-                <Input placeholder="Enter medication" />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Dosage</Label>
-                  <Input placeholder="e.g., 10mg" />
-                </div>
-                <div className="space-y-2">
-                  <Label>Quantity</Label>
-                  <Input placeholder="e.g., 90 tablets" />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Frequency</Label>
-                <Select>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select frequency" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="once-daily">Once daily</SelectItem>
-                    <SelectItem value="twice-daily">Twice daily</SelectItem>
-                    <SelectItem value="three-times">Three times daily</SelectItem>
-                    <SelectItem value="four-times">Four times daily</SelectItem>
-                    <SelectItem value="as-needed">As needed</SelectItem>
-                    <SelectItem value="bedtime">At bedtime</SelectItem>
-                  </SelectContent>
+                <Label>Patient</Label>
+                <Select value={form.patient_id} onValueChange={(value) => setForm({ ...form, patient_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select patient" /></SelectTrigger>
+                  <SelectContent>{patients.map((patient) => <SelectItem key={patient.id} value={patient.id}>{patient.first_name} {patient.last_name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Instructions</Label>
-                <textarea className="w-full border rounded-md p-2 min-h-[80px]" placeholder="Special instructions..." />
+                <Label>Doctor</Label>
+                <Select value={form.doctor_id} onValueChange={(value) => setForm({ ...form, doctor_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select doctor" /></SelectTrigger>
+                  <SelectContent>{doctors.map((doctor) => <SelectItem key={doctor.id} value={doctor.id}>{doctor.first_name} {doctor.last_name}</SelectItem>)}</SelectContent>
+                </Select>
               </div>
-              <div className="space-y-2">
-                <Label>Duration (days)</Label>
-                <Input type="number" placeholder="90" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2"><Label>Medication</Label><Input value={form.medication} onChange={(event) => setForm({ ...form, medication: event.target.value })} /></div>
+                <div className="space-y-2"><Label>Dosage</Label><Input value={form.dosage} onChange={(event) => setForm({ ...form, dosage: event.target.value })} /></div>
+                <div className="space-y-2"><Label>Frequency</Label><Input value={form.frequency} onChange={(event) => setForm({ ...form, frequency: event.target.value })} /></div>
+                <div className="space-y-2"><Label>Quantity</Label><Input value={form.quantity} onChange={(event) => setForm({ ...form, quantity: event.target.value })} /></div>
               </div>
-              <Button className="w-full" onClick={() => toast({ title: 'Prescription Created', description: 'New prescription saved successfully.' })}>Create Prescription</Button>
+              <div className="space-y-2"><Label>Duration</Label><Input value={form.duration} onChange={(event) => setForm({ ...form, duration: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Diagnosis</Label><Input value={form.diagnosis} onChange={(event) => setForm({ ...form, diagnosis: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Instructions</Label><textarea className="min-h-[80px] w-full rounded-md border p-2" value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} /></div>
+              <Button className="w-full" onClick={createPrescription}>Create Prescription</Button>
             </div>
           </DialogContent>
         </Dialog>
       </div>
 
-      <div className="flex items-center space-x-2">
+      <div className="flex max-w-sm items-center gap-2">
         <Search className="h-4 w-4 text-muted-foreground" />
-        <Input 
-          placeholder="Search prescriptions..." 
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="max-w-sm"
-        />
+        <Input placeholder="Search prescriptions..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} />
       </div>
 
       <div className="grid gap-4">
-        {filteredPrescriptions.map((rx) => (
-          <Card key={rx.id}>
-            <CardContent className="p-4">
-              <div className="flex items-start justify-between">
-                <div className="flex items-start space-x-4">
-                  <div className={`p-3 rounded-full ${rx.status === 'active' ? 'bg-green-100' : 'bg-gray-100'}`}>
-                    <Pill className={`h-5 w-5 ${rx.status === 'active' ? 'text-green-600' : 'text-gray-600'}`} />
-                  </div>
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h3 className="font-semibold">{rx.medication} {rx.dosage}</h3>
-                      <span className={`text-xs px-2 py-1 rounded ${
-                        rx.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                      }`}>
-                        {rx.status === 'active' ? 'Active' : 'Completed'}
-                      </span>
-                    </div>
-                    <p className="text-sm text-muted-foreground flex items-center">
-                      <User className="h-3 w-3 mr-1" /> {rx.patient}
-                    </p>
-                    <p className="text-sm text-muted-foreground flex items-center">
-                      <Calendar className="h-3 w-3 mr-1" /> Prescribed: {rx.date} | Expires: {rx.expiry}
-                    </p>
-                    <div className="flex items-center space-x-4 mt-2">
-                      <p className="text-sm"><strong>Frequency:</strong> {rx.frequency}</p>
-                      <p className="text-sm"><strong>Quantity:</strong> {rx.quantity}</p>
+        {loading && <p className="text-muted-foreground">Loading prescriptions...</p>}
+        {!loading && filteredPrescriptions.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No prescriptions found.</CardContent></Card>}
+        {filteredPrescriptions.map((rx) => {
+          const medication = rx.medications?.[0] || {}
+          return (
+            <Card key={rx.id}>
+              <CardContent className="p-4">
+                <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                  <div className="flex items-start gap-4">
+                    <div className="rounded-full bg-emerald-100 p-3"><Pill className="h-5 w-5 text-emerald-700" /></div>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h3 className="font-semibold">{medication.name || 'Medication'} {medication.dosage || ''}</h3>
+                        <Badge variant={rx.status === 'active' ? 'default' : 'outline'}>{rx.status}</Badge>
+                      </div>
+                      <p className="text-sm text-muted-foreground"><User className="mr-1 inline h-3 w-3" />{names.get(rx.patient_id) || 'Patient'} · {names.get(rx.doctor_id) || 'Doctor'}</p>
+                      <p className="text-sm text-muted-foreground"><Calendar className="mr-1 inline h-3 w-3" />Issued {new Date(rx.created_at).toLocaleDateString()} · Valid until {rx.valid_until || 'not set'}</p>
+                      <p className="text-sm">{medication.frequency} {medication.duration && `· ${medication.duration}`} {medication.quantity && `· ${medication.quantity}`}</p>
+                      {rx.qr_code && <p className="text-xs text-muted-foreground"><QrCode className="mr-1 inline h-3 w-3" />{rx.qr_code}</p>}
                     </div>
                   </div>
+                  {rx.status !== 'dispensed' && <Button size="sm" onClick={() => updateStatus(rx.id, 'dispensed')}>Mark Dispensed</Button>}
                 </div>
-                <div className="flex space-x-2">
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'QR Code', description: 'QR code generated for pharmacy scan.' })}>
-                    <QrCode className="h-4 w-4 mr-1" />
-                    QR
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Print', description: 'Prescription sent to printer.' })}>
-                    <Printer className="h-4 w-4 mr-1" />
-                    Print
-                  </Button>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        ))}
+              </CardContent>
+            </Card>
+          )
+        })}
       </div>
     </div>
   )

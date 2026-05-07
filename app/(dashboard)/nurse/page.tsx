@@ -1,133 +1,164 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import type { ReactNode } from 'react'
+import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
+import { useAuth } from '@/contexts/auth-context'
+import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
-import { Users, Heart, Thermometer, Clipboard, AlertTriangle, CheckCircle, Clock } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clipboard, Clock, Heart, Thermometer, Users } from 'lucide-react'
+
+type Appointment = {
+  id: string
+  patient_id: string
+  reason_for_visit: string | null
+  priority: string | null
+  status: string
+  scheduled_at: string
+  patients?: { profiles?: { first_name: string | null; last_name: string | null } | null } | null
+}
+
+type VitalSign = {
+  id: string
+  patient_id: string
+  blood_pressure_systolic: number | null
+  blood_pressure_diastolic: number | null
+  heart_rate: number | null
+  temperature: number | null
+  recorded_at: string
+  patients?: { profiles?: { first_name: string | null; last_name: string | null } | null } | null
+}
 
 export default function NurseDashboard() {
-  const [tasks, setTasks] = useState([
-    { id: 1, text: 'Administer Insulin - Room 102', sub: 'Due in 15 minutes', color: 'red', completed: false },
-    { id: 2, text: 'Change Dressing - Room 105', sub: 'Due in 30 minutes', color: 'yellow', completed: false },
-    { id: 3, text: 'Collect Blood Sample - Room 103', sub: 'Due in 1 hour', color: 'blue', completed: false },
-  ])
+  const router = useRouter()
+  const { user, profile } = useAuth()
+  const supabase = useMemo(() => createClient(), [])
+  const [queue, setQueue] = useState<Appointment[]>([])
+  const [vitals, setVitals] = useState<VitalSign[]>([])
+  const [loading, setLoading] = useState(true)
 
-  const completeTask = (id: number) => {
-    setTasks(tasks.map(t => t.id === id ? { ...t, completed: true } : t))
-    toast({ title: 'Task Completed', description: 'Task marked as done.' })
+  const loadDashboard = async () => {
+    if (!profile?.organization_id) return
+    setLoading(true)
+    const start = new Date()
+    start.setHours(0, 0, 0, 0)
+    const end = new Date(start)
+    end.setDate(end.getDate() + 1)
+
+    const [queueResult, vitalsResult] = await Promise.all([
+      supabase
+        .from('appointments')
+        .select('id, patient_id, reason_for_visit, priority, status, scheduled_at, patients(profiles(first_name,last_name))')
+        .eq('organization_id', profile.organization_id)
+        .gte('scheduled_at', start.toISOString())
+        .lt('scheduled_at', end.toISOString())
+        .in('status', ['confirmed', 'checked_in', 'in_progress'])
+        .order('scheduled_at', { ascending: true }),
+      supabase
+        .from('vital_signs')
+        .select('id, patient_id, blood_pressure_systolic, blood_pressure_diastolic, heart_rate, temperature, recorded_at, patients(profiles(first_name,last_name))')
+        .eq('organization_id', profile.organization_id)
+        .gte('recorded_at', start.toISOString())
+        .order('recorded_at', { ascending: false })
+        .limit(6),
+    ])
+
+    const firstError = queueResult.error ?? vitalsResult.error
+    if (firstError) {
+      toast({ title: 'Nurse dashboard unavailable', description: firstError.message, variant: 'destructive' })
+    } else {
+      setQueue((queueResult.data ?? []) as Appointment[])
+      setVitals((vitalsResult.data ?? []) as VitalSign[])
+    }
+    setLoading(false)
   }
+
+  useEffect(() => {
+    loadDashboard()
+  }, [profile?.organization_id])
+
+  const updateStatus = async (id: string, status: string) => {
+    const { error } = await supabase.from('appointments').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
+    if (error) {
+      toast({ title: 'Queue update failed', description: error.message, variant: 'destructive' })
+    } else {
+      setQueue((items) => items.map((item) => (item.id === id ? { ...item, status } : item)))
+    }
+  }
+
+  const recordBasicVitals = async (appointment: Appointment) => {
+    if (!user) return
+    const { error } = await supabase.from('vital_signs').insert({
+      patient_id: appointment.patient_id,
+      recorded_by: user.id,
+      appointment_id: appointment.id,
+      organization_id: profile?.organization_id,
+      notes: 'Vitals pending detailed entry',
+      recorded_at: new Date().toISOString(),
+    })
+    if (error) {
+      toast({ title: 'Vitals not recorded', description: error.message, variant: 'destructive' })
+    } else {
+      toast({ title: 'Vitals record created', description: 'Open the patient chart to enter measurements.' })
+      loadDashboard()
+    }
+  }
+
+  const urgentCount = queue.filter((item) => item.priority === 'urgent' || item.priority === 'emergency').length
+  const remaining = queue.filter((item) => item.status !== 'in_progress').length
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
         <h1 className="text-3xl font-bold">Nurse Dashboard</h1>
         <div className="flex gap-2">
-          <Button variant="outline" onClick={() => toast({ title: 'Schedule', description: 'Opening schedule view...' })}>View Schedule</Button>
-          <Button onClick={() => toast({ title: 'Add Vitals', description: 'Vitals recording form opened.' })}>Add Vitals</Button>
+          <Button variant="outline" onClick={() => router.push('/appointments')}>View Schedule</Button>
+          <Button onClick={() => router.push('/medical-records')}>Add Vitals</Button>
         </div>
       </div>
 
-      {/* Quick Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Patients Today</CardTitle>
-            <Users className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">24</div>
-            <p className="text-xs text-muted-foreground">8 remaining</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Vitals Recorded</CardTitle>
-            <Heart className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">16</div>
-            <p className="text-xs text-muted-foreground">Today</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Tasks</CardTitle>
-            <Clipboard className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">7</div>
-            <p className="text-xs text-muted-foreground">3 urgent</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Avg. Wait Time</CardTitle>
-            <Clock className="h-4 w-4 text-muted-foreground" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">12 min</div>
-            <p className="text-xs text-muted-foreground">Normal range</p>
-          </CardContent>
-        </Card>
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+        <StatCard title="Patients Today" icon={<Users className="h-4 w-4 text-muted-foreground" />} value={queue.length} note={`${remaining} waiting`} />
+        <StatCard title="Vitals Recorded" icon={<Heart className="h-4 w-4 text-muted-foreground" />} value={vitals.length} note="Today" />
+        <StatCard title="Pending Tasks" icon={<Clipboard className="h-4 w-4 text-muted-foreground" />} value={remaining} note={`${urgentCount} urgent`} />
+        <StatCard title="Active Queue" icon={<Clock className="h-4 w-4 text-muted-foreground" />} value={queue.filter((item) => item.status === 'in_progress').length} />
       </div>
 
-      {/* Patient Queue */}
       <Card>
         <CardHeader>
           <CardTitle>Patient Queue</CardTitle>
         </CardHeader>
         <CardContent>
+          {loading && <p className="text-sm text-muted-foreground">Loading queue...</p>}
+          {!loading && queue.length === 0 && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No checked-in or confirmed patients are queued today.</div>}
           <div className="space-y-4">
-            <div className="flex items-center justify-between p-4 border rounded-lg bg-yellow-50">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-yellow-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">Sarah Miller</p>
-                  <p className="text-sm text-muted-foreground">Room 102 - Annual Checkup</p>
-                  <div className="flex items-center space-x-2 mt-1">
-                    <span className="text-xs bg-red-100 text-red-800 px-2 py-1 rounded">Urgent: High BP</span>
+            {queue.map((appointment) => {
+              const profile = appointment.patients?.profiles
+              const patientName = `${profile?.first_name ?? ''} ${profile?.last_name ?? ''}`.trim() || 'Patient'
+              return (
+                <div key={appointment.id} className="flex flex-col justify-between gap-3 rounded-lg border p-4 sm:flex-row sm:items-center">
+                  <div className="flex items-center gap-4">
+                    <div className={`h-2 w-2 rounded-full ${appointment.priority === 'urgent' || appointment.priority === 'emergency' ? 'bg-red-500' : 'bg-green-500'}`} />
+                    <div>
+                      <p className="font-medium">{patientName}</p>
+                      <p className="text-sm text-muted-foreground">{appointment.reason_for_visit ?? 'No visit reason recorded'}</p>
+                      <p className="mt-1 text-xs capitalize text-muted-foreground">{appointment.status.replace('_', ' ')}</p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={() => recordBasicVitals(appointment)}>Record Vitals</Button>
+                    <Button size="sm" onClick={() => updateStatus(appointment.id, 'checked_in')}>Prepare Room</Button>
                   </div>
                 </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Record Vitals', description: 'Recording vitals for Sarah Miller.' })}>Record Vitals</Button>
-                <Button size="sm" onClick={() => toast({ title: 'Room Prepared', description: 'Room 102 marked as ready.' })}>Prepare Room</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-green-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">James Wilson</p>
-                  <p className="text-sm text-muted-foreground">Room 105 - Follow-up</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Record Vitals', description: 'Recording vitals for patient.' })}>Record Vitals</Button>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Patient Chart', description: 'Opening patient chart...' })}>View Chart</Button>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between p-4 border rounded-lg">
-              <div className="flex items-center space-x-4">
-                <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                <div>
-                  <p className="font-medium">Maria Garcia</p>
-                  <p className="text-sm text-muted-foreground">Room 103 - Lab Results</p>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Record Vitals', description: 'Recording vitals for patient.' })}>Record Vitals</Button>
-                <Button size="sm" variant="outline" onClick={() => toast({ title: 'Patient Chart', description: 'Opening patient chart...' })}>View Chart</Button>
-              </div>
-            </div>
+              )
+            })}
           </div>
         </CardContent>
       </Card>
 
-      {/* Vitals Overview */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
@@ -136,29 +167,27 @@ export default function NurseDashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Sarah Miller</p>
-                  <p className="text-sm text-muted-foreground">BP: 140/90 | HR: 88 | Temp: 98.6°F</p>
-                </div>
-                <AlertTriangle className="h-5 w-5 text-yellow-500" />
+            {vitals.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No vital signs recorded today.</div>
+            ) : (
+              <div className="space-y-4">
+                {vitals.map((entry) => {
+                  const patientName = `${entry.patients?.profiles?.first_name ?? ''} ${entry.patients?.profiles?.last_name ?? ''}`.trim() || 'Patient'
+                  const flagged = (entry.blood_pressure_systolic ?? 0) > 130 || (entry.blood_pressure_diastolic ?? 0) > 85
+                  return (
+                    <div key={entry.id} className="flex items-center justify-between rounded-lg bg-gray-50 p-3">
+                      <div>
+                        <p className="font-medium">{patientName}</p>
+                        <p className="text-sm text-muted-foreground">
+                          BP: {entry.blood_pressure_systolic ?? '--'}/{entry.blood_pressure_diastolic ?? '--'} | HR: {entry.heart_rate ?? '--'} | Temp: {entry.temperature ?? '--'}
+                        </p>
+                      </div>
+                      {flagged ? <AlertTriangle className="h-5 w-5 text-yellow-500" /> : <CheckCircle className="h-5 w-5 text-green-500" />}
+                    </div>
+                  )
+                })}
               </div>
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">James Wilson</p>
-                  <p className="text-sm text-muted-foreground">BP: 120/80 | HR: 72 | Temp: 98.2°F</p>
-                </div>
-                <CheckCircle className="h-5 w-5 text-green-500" />
-              </div>
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-lg">
-                <div>
-                  <p className="font-medium">Maria Garcia</p>
-                  <p className="text-sm text-muted-foreground">BP: 118/78 | HR: 76 | Temp: 98.4°F</p>
-                </div>
-                <CheckCircle className="h-5 w-5 text-green-500" />
-              </div>
-            </div>
+            )}
           </CardContent>
         </Card>
 
@@ -170,21 +199,39 @@ export default function NurseDashboard() {
             </CardTitle>
           </CardHeader>
           <CardContent>
-            <div className="space-y-4">
-              {tasks.filter(t => !t.completed).map((task) => (
-                <div key={task.id} className={`flex items-center justify-between p-3 bg-${task.color}-50 rounded-lg`}>
-                  <div>
-                    <p className={`font-medium text-${task.color}-800`}>{task.text}</p>
-                    <p className={`text-sm text-${task.color}-600`}>{task.sub}</p>
+            {queue.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No queue-driven tasks are pending.</p>
+            ) : (
+              <div className="space-y-4">
+                {queue.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-3">
+                    <div>
+                      <p className="font-medium">Prepare patient for consultation</p>
+                      <p className="text-sm text-muted-foreground">{new Date(item.scheduled_at).toLocaleTimeString()}</p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={() => updateStatus(item.id, 'checked_in')}>Complete</Button>
                   </div>
-                  <Button size="sm" variant="outline" onClick={() => completeTask(task.id)}>Complete</Button>
-                </div>
-              ))}
-              {tasks.every(t => t.completed) && <p className="text-center text-muted-foreground">All tasks completed!</p>}
-            </div>
+                ))}
+              </div>
+            )}
           </CardContent>
         </Card>
       </div>
     </div>
+  )
+}
+
+function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: string | number; note?: string }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        {icon}
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold">{value}</div>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </CardContent>
+    </Card>
   )
 }

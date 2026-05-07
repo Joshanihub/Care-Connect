@@ -5,12 +5,18 @@ import { createClient } from '@/lib/supabase/client'
 import { User } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
 
-type Profile = Database['public']['Tables']['profiles']['Row']
+type Profile = Database['public']['Tables']['profiles']['Row'] & {
+  organizations?: {
+    name: string
+    slug: string
+  } | null
+}
 
 interface AuthContextType {
   user: User | null
   profile: Profile | null
   loading: boolean
+  error: Error | null
   signIn: (email: string, password: string) => Promise<void>
   signUp: (email: string, password: string, role: string, firstName: string, lastName: string, organizationName?: string) => Promise<void>
   signOut: () => Promise<void>
@@ -23,6 +29,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<Error | null>(null)
   const supabase = createClient()
 
   useEffect(() => {
@@ -60,18 +67,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const { data, error } = await supabase
         .from('profiles')
-        .select('*')
+        .select('*, organizations(name, slug)')
         .eq('id', userId)
         .single()
 
       if (error) {
-        console.error('Error fetching profile:', error)
+        console.error('Error fetching profile:', error.message, error.code, error.details)
+        if (error.code === 'PGRST116') { // Record not found
+          setError(new Error('Your account exists but your clinical profile is missing. This can happen if registration was interrupted. Please try registering again.'))
+        } else {
+          setError(new Error('We encountered a database error while loading your profile.'))
+        }
         return
       }
 
-      setProfile(data)
-    } catch (error) {
-      console.error('Error fetching profile:', error)
+      setProfile(data as Profile)
+      setError(null)
+    } catch (err: any) {
+      console.error('Unexpected error fetching profile:', err)
+      setError(err)
     }
   }
 
@@ -132,6 +146,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     user,
     profile,
     loading,
+    error,
     signIn,
     signUp,
     signOut,

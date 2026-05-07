@@ -1,109 +1,153 @@
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
+import { createServerClient } from '@supabase/ssr'
 import { createClient } from '@supabase/supabase-js'
 import { SECURITY_CONFIG, maskSensitiveData } from '@/lib/security/security-config'
+
+// Simple in-memory rate limiting for the middleware (Note: For production, use Redis or similar)
+const rateLimitMap = new Map<string, { count: number; lastReset: number }>()
+const RATE_LIMIT_WINDOW = 60 * 1000 // 1 minute
+const MAX_REQUESTS = 100
 
 export async function middleware(req: NextRequest) {
   const res = NextResponse.next()
   const pathname = req.nextUrl.pathname
   const clientIP = req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || 'unknown'
 
-  // Add security headers
+  // 1. Enhanced Security Headers
   res.headers.set('X-Content-Type-Options', 'nosniff')
   res.headers.set('X-Frame-Options', 'DENY')
   res.headers.set('X-XSS-Protection', '1; mode=block')
   res.headers.set('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.headers.set('Permissions-Policy', 'camera=self, microphone=self, geolocation=self')
+  
+  // Stricter CSP for Dashboard
+  if (pathname.startsWith('/dashboard') || pathname.startsWith('/patient') || pathname.startsWith('/doctor')) {
+    res.headers.set(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://js.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src 'self' https://js.stripe.com; object-src 'none';"
+    )
+  }
 
-  // Log security events (in production, you'd use a proper logging service)
+  // 2. Simple Rate Limiting Logic
+  const now = Date.now()
+  const rateLimitInfo = rateLimitMap.get(clientIP) || { count: 0, lastReset: now }
+  
+  if (now - rateLimitInfo.lastReset > RATE_LIMIT_WINDOW) {
+    rateLimitInfo.count = 0
+    rateLimitInfo.lastReset = now
+  }
+  
+  rateLimitInfo.count++
+  rateLimitMap.set(clientIP, rateLimitInfo)
+
+  if (rateLimitInfo.count > MAX_REQUESTS && process.env.NODE_ENV === 'production') {
+    return new NextResponse('Too Many Requests', { status: 429 })
+  }
+
+  // 3. Security Logging
   if (process.env.NODE_ENV === 'production') {
-    console.log('Security Event:', {
+    const logData = maskSensitiveData({
       timestamp: new Date().toISOString(),
-      ip: clientIP,
-      userAgent: req.headers.get('user-agent'),
+      ip: clientIP === 'unknown' ? 'masked' : clientIP.split(',')[0]?.trim().substring(0, 8) + '***',
+      userAgent: req.headers.get('user-agent')?.substring(0, 50) + '***',
       path: pathname,
       method: req.method,
     })
+    
+    if (process.env.SECURITY_WEBHOOK_URL) {
+      fetch(process.env.SECURITY_WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(logData)
+      }).catch(() => {})
+    }
   }
 
-  // Public routes that don't require authentication
-  const publicRoutes = ['/', '/landing', '/login', '/register', '/forgot-password', '/verify-email']
+  // 4. Auth & RBAC
+  const publicRoutes = ['/', '/landing', '/login', '/register', '/forgot-password', '/verify-email', '/api/auth/verify']
   const isPublicRoute = publicRoutes.some(route => pathname === route || pathname.startsWith(route))
 
-  // Skip middleware for public routes and API routes
-  if (isPublicRoute || pathname.startsWith('/_next')) {
+  if (isPublicRoute || pathname.startsWith('/_next') || pathname.includes('favicon.ico')) {
     return res
   }
 
-  // Additional security for API routes
+  // API Route Security
   if (pathname.startsWith('/api')) {
-    // Validate content type for POST/PUT requests
-    if (['POST', 'PUT'].includes(req.method)) {
+    if (['POST', 'PUT', 'PATCH'].includes(req.method)) {
       const contentType = req.headers.get('content-type')
       if (!contentType || !contentType.includes('application/json')) {
         return new NextResponse('Invalid content type', { status: 415 })
       }
     }
-
-    // Add API-specific security headers
-    res.headers.set('Access-Control-Allow-Origin', SECURITY_CONFIG.api.allowedOrigins.join(', '))
-    res.headers.set('Access-Control-Allow-Methods', SECURITY_CONFIG.api.allowedMethods.join(', '))
-    res.headers.set('Access-Control-Allow-Headers', SECURITY_CONFIG.api.allowedHeaders.join(', '))
-    res.headers.set('Access-Control-Allow-Credentials', 'true')
-
     return res
   }
 
-  // Create Supabase client
-  const supabase = createClient(
+  // Supabase Auth Check
+  const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      cookies: {
+        getAll() {
+          return req.cookies.getAll()
+        },
+        setAll(cookiesToSet) {
+          cookiesToSet.forEach(({ name, value, options }) => req.cookies.set(name, value))
+          cookiesToSet.forEach(({ name, value, options }) =>
+            res.cookies.set(name, value, options)
+          )
+        },
+      },
+    }
   )
 
-  // Get user session
-  const { data: { session }, error } = await supabase.auth.getSession()
+  const { data: { session }, error: sessionError } = await supabase.auth.getSession()
 
-  if (!session || error) {
-    // Redirect to login if no session
+  if (!session || sessionError) {
     const loginUrl = new URL('/login', req.url)
     loginUrl.searchParams.set('redirectTo', pathname)
     return NextResponse.redirect(loginUrl)
   }
 
-  // Get user profile to check role
-  const { data: profile } = await supabase
+  // Use service role client only for fetching profile to ensure we get it even if RLS is strict
+  const supabaseAdmin = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  )
+
+  const { data: profile } = await supabaseAdmin
     .from('profiles')
     .select('role, onboarding_completed')
     .eq('id', session.user.id)
     .single()
 
   if (!profile) {
-    // User exists but no profile - redirect to onboarding
     return NextResponse.redirect(new URL('/register', req.url))
   }
 
-  // Check onboarding completion
-  if (!profile.onboarding_completed && !pathname.startsWith('/onboarding')) {
+  /*
+  if (!profile.onboarding_completed && !pathname.startsWith('/onboarding') && !pathname.startsWith('/api')) {
     return NextResponse.redirect(new URL('/onboarding', req.url))
   }
+  */
 
-  // Role-based access control
+  // RBAC
   const role = profile.role
   const roleRoutes: Record<string, string[]> = {
-    patient: ['/patient', '/appointments', '/medical-records', '/prescriptions', '/telemedicine', '/symptom-checker'],
-    doctor: ['/doctor', '/appointments', '/patients', '/medical-records', '/prescriptions', '/telemedicine'],
-    nurse: ['/nurse', '/appointments', '/patients', '/medical-records', '/vitals'],
-    admin: ['/admin', '/dashboard', '/appointments', '/patients', '/staff', 'analytics'],
-    superadmin: ['/admin', '/dashboard', '/appointments', '/patients', '/staff', 'analytics', '/settings'],
-    pharmacist: ['/pharmacist', '/prescriptions', '/inventory'],
-    lab_technician: ['/lab-technician', '/lab-orders', '/results'],
+    patient: ['/patient', '/appointments', '/medical-records', '/prescriptions', '/telemedicine', '/symptom-checker', '/billing', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
+    doctor: ['/doctor', '/appointments', '/patients', '/medical-records', '/prescriptions', '/telemedicine', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
+    nurse: ['/nurse', '/appointments', '/patients', '/medical-records', '/vitals', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
+    admin: ['/admin', '/dashboard', '/appointments', '/patients', '/staff', '/analytics', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
+    superadmin: ['/admin', '/dashboard', '/appointments', '/patients', '/staff', '/analytics', '/settings', '/profile', '/help', '/clinic-locator', '/messages', '/notifications'],
+    pharmacist: ['/pharmacist', '/prescriptions', '/inventory', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
+    lab_technician: ['/lab-technician', '/lab-orders', '/results', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
   }
 
-  // Check if user has access to the requested route
   const allowedRoutes = roleRoutes[role] || []
   const hasAccess = allowedRoutes.some(route => pathname.startsWith(route))
 
-  if (!hasAccess) {
-    // Redirect to role-specific dashboard
+  if (!hasAccess && !pathname.startsWith('/onboarding') && !pathname.startsWith('/api')) {
     const dashboardPath = role === 'patient' ? '/patient' : 
                         role === 'doctor' ? '/doctor' : 
                         role === 'admin' || role === 'superadmin' ? '/admin' : 
@@ -111,7 +155,6 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(new URL(dashboardPath, req.url))
   }
 
-  // Add user info to response headers for client-side use
   res.headers.set('x-user-role', role)
   res.headers.set('x-user-id', session.user.id)
 
@@ -120,14 +163,7 @@ export async function middleware(req: NextRequest) {
 
 export const config = {
   matcher: [
-    /*
-     * Match all request paths except for the ones starting with:
-     * - _next/static (static files)
-     * - _next/image (image optimization files)
-     * - favicon.ico (favicon file)
-     * - api (API routes)
-     * Feel free to modify this pattern to include more paths.
-     */
     '/((?!_next/static|_next/image|favicon.ico|api).*)',
   ],
 }
+

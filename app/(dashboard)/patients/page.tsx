@@ -1,191 +1,203 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Label } from '@/components/ui/label'
+import { Badge } from '@/components/ui/badge'
 import { useRouter } from 'next/navigation'
 import { toast } from '@/hooks/use-toast'
-import { Search, Plus, User, Phone, Mail, Calendar, FileText, Activity } from 'lucide-react'
-import { Label } from '@/components/ui/label'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { Search, User, Plus, Phone, FileText, Calendar } from 'lucide-react'
+import { ErrorFallback } from '@/components/error-fallback'
+
+type PatientRow = any
 
 export default function PatientsPage() {
   const router = useRouter()
+  const supabase = createClient()
+  const { profile } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
+  const [patients, setPatients] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<Error | null>(null)
+  const [open, setOpen] = useState(false)
+  const [form, setForm] = useState({
+    firstName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    password: '',
+  })
 
-  const patients = [
-    { id: 1, name: 'John Smith', email: 'john.smith@email.com', phone: '+1 (555) 123-4567', age: 45, lastVisit: '2026-05-07', status: 'active', conditions: ['Hypertension', 'Diabetes Type 2'] },
-    { id: 2, name: 'Emily Johnson', email: 'emily.j@email.com', phone: '+1 (555) 234-5678', age: 32, lastVisit: '2026-05-05', status: 'active', conditions: ['Asthma'] },
-    { id: 3, name: 'Robert Davis', email: 'robert.davis@email.com', phone: '+1 (555) 345-6789', age: 58, lastVisit: '2026-04-28', status: 'active', conditions: ['High Cholesterol', 'Heart Disease'] },
-    { id: 4, name: 'Lisa Wilson', email: 'lisa.w@email.com', phone: '+1 (555) 456-7890', age: 29, lastVisit: '2026-04-20', status: 'inactive', conditions: ['Anxiety'] },
-    { id: 5, name: 'Michael Brown', email: 'm.brown@email.com', phone: '+1 (555) 567-8901', age: 41, lastVisit: '2026-04-15', status: 'active', conditions: ['Diabetes Type 2'] },
-    { id: 6, name: 'Sarah Miller', email: 'sarah.m@email.com', phone: '+1 (555) 678-9012', age: 35, lastVisit: '2026-05-01', status: 'active', conditions: ['Migraine'] },
-  ]
+  const loadPatients = async () => {
+    setLoading(true)
+    let query = supabase
+      .from('profiles')
+      .select('*, patients(*)')
+      .eq('role', 'patient')
+      .order('last_name')
 
-  const filteredPatients = patients.filter(patient => 
-    patient.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    patient.email.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    patient.phone.includes(searchTerm)
+    if (profile?.organization_id && profile.role !== 'superadmin') {
+      query = query.eq('organization_id', profile.organization_id)
+    }
+
+    const { data, error } = await query
+
+    if (error) {
+      toast({ title: 'Could not load patients', description: error.message, variant: 'destructive' })
+      setError(error as any)
+    } else {
+      setPatients(data || [])
+      setError(null)
+    }
+    setLoading(false)
+  }
+
+  const deletePatient = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this patient? This will remove their profile and medical records.')) return
+
+    const { error } = await supabase.from('profiles').delete().eq('id', id)
+    
+    if (error) {
+      toast({ title: 'Deletion failed', description: error.message, variant: 'destructive' })
+    } else {
+      toast({ title: 'Patient deleted' })
+      loadPatients()
+    }
+  }
+
+  useEffect(() => {
+    loadPatients()
+  }, [profile?.organization_id, profile?.role])
+
+  const filteredPatients = useMemo(() => {
+    return patients.filter((patient) => {
+      const patientData = patient.patients?.[0]
+      const haystack = `${patient.first_name} ${patient.last_name} ${patient.phone || ''} ${patientData?.medical_record_number || ''}`.toLowerCase()
+      return haystack.includes(searchTerm.toLowerCase())
+    })
+  }, [patients, searchTerm])
+
+  const createPatient = async () => {
+    if (!form.firstName || !form.lastName || !form.email || !form.password) {
+      toast({ title: 'Missing patient details', description: 'Name, email, and password are required.', variant: 'destructive' })
+      return
+    }
+
+    const response = await fetch('/api/auth/signup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...form,
+        role: 'patient',
+        organizationId: profile?.organization_id,
+      }),
+    })
+
+    const payload = await response.json()
+    if (!response.ok) {
+      toast({ title: 'Patient creation failed', description: payload.error || 'Unable to create patient.', variant: 'destructive' })
+      return
+    }
+
+    toast({ title: 'Patient added', description: 'The patient account and medical record row were created.' })
+    setOpen(false)
+    setForm({ firstName: '', lastName: '', email: '', phone: '', password: '' })
+    await loadPatients()
+  }
+
+  const renderPatients = (rows: PatientRow[]) => (
+    <div className="grid gap-4">
+      {rows.length === 0 && <Card><CardContent className="p-8 text-center text-muted-foreground">No patients found.</CardContent></Card>}
+      {rows.map((patient) => {
+        const patientData = patient.patients?.[0]
+        return (
+          <Card key={patient.id} className="group hover:border-primary/50 transition-colors">
+            <CardContent className="p-4">
+              <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+                <div className="flex items-start gap-4">
+                  <div className="rounded-full bg-sky-100 p-3"><User className="h-5 w-5 text-sky-700" /></div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold">{patient.first_name} {patient.last_name}</h3>
+                      <Badge variant={patient.onboarding_completed ? 'default' : 'outline'}>{patient.onboarding_completed ? 'active' : 'onboarding'}</Badge>
+                    </div>
+                    <div className="flex flex-wrap gap-4 text-sm text-muted-foreground">
+                      <span className="flex items-center gap-1"><Phone className="h-3 w-3" />{patient.phone || 'No phone'}</span>
+                      <span className="flex items-center gap-1"><FileText className="h-3 w-3" />{patientData?.medical_record_number || 'No MRN'}</span>
+                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />Created {new Date(patient.created_at).toLocaleDateString()}</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {(patientData?.chronic_conditions || []).map((condition: string) => (
+                        <Badge key={condition} variant="secondary">{condition}</Badge>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" onClick={() => router.push(`/medical-records?patient_id=${patient.id}`)}>View Records</Button>
+                  <Button size="sm" onClick={() => router.push(`/appointments?patient_id=${patient.id}`)}>Book Appointment</Button>
+                  <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive hover:bg-destructive/10" onClick={() => deletePatient(patient.id)}>Delete</Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )
+      })}
+    </div>
   )
 
+  const activePatients = filteredPatients.filter((patient) => patient.onboarding_completed || patient.is_verified)
+  const onboardingPatients = filteredPatients.filter((patient) => !patient.onboarding_completed && !patient.is_verified)
+
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Patient Management</h1>
-        <Dialog>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Patient
-            </Button>
-          </DialogTrigger>
+        <Dialog open={open} onOpenChange={setOpen}>
+          <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />Add Patient</Button></DialogTrigger>
           <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Add New Patient</DialogTitle>
-            </DialogHeader>
+            <DialogHeader><DialogTitle>Add New Patient</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>First Name</Label>
-                  <Input placeholder="First name" />
-                </div>
-                <div className="space-y-2">
-                  <Label>Last Name</Label>
-                  <Input placeholder="Last name" />
-                </div>
+                <div className="space-y-2"><Label>First Name</Label><Input value={form.firstName} onChange={(event) => setForm({ ...form, firstName: event.target.value })} /></div>
+                <div className="space-y-2"><Label>Last Name</Label><Input value={form.lastName} onChange={(event) => setForm({ ...form, lastName: event.target.value })} /></div>
               </div>
-              <div className="space-y-2">
-                <Label>Email</Label>
-                <Input type="email" placeholder="Email address" />
-              </div>
-              <div className="space-y-2">
-                <Label>Phone</Label>
-                <Input placeholder="Phone number" />
-              </div>
-              <div className="space-y-2">
-                <Label>Date of Birth</Label>
-                <Input type="date" />
-              </div>
-              <div className="space-y-2">
-                <Label>Medical Conditions</Label>
-                <Input placeholder="Known conditions (comma separated)" />
-              </div>
-              <Button className="w-full" onClick={() => toast({ title: 'Patient Added', description: 'New patient registered successfully.' })}>Add Patient</Button>
+              <div className="space-y-2"><Label>Email</Label><Input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Phone</Label><Input value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></div>
+              <div className="space-y-2"><Label>Temporary Password</Label><Input type="password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></div>
+              <Button className="w-full" onClick={createPatient}>Add Patient</Button>
             </div>
           </DialogContent>
         </Dialog>
       </div>
 
-      <div className="flex items-center space-x-2">
+      <div className="flex max-w-md items-center gap-2">
         <Search className="h-4 w-4 text-muted-foreground" />
-        <Input 
-          placeholder="Search patients by name, email, or phone..." 
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="max-w-md"
-        />
+        <Input placeholder="Search patients by name, phone, or MRN..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} />
       </div>
 
-      <Tabs defaultValue="all" className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="all">All Patients ({patients.length})</TabsTrigger>
-          <TabsTrigger value="active">Active ({patients.filter(p => p.status === 'active').length})</TabsTrigger>
-          <TabsTrigger value="inactive">Inactive ({patients.filter(p => p.status === 'inactive').length})</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="all" className="space-y-4">
-          <div className="grid gap-4">
-            {filteredPatients.map((patient) => (
-              <Card key={patient.id}>
-                <CardContent className="p-4">
-                  <div className="flex items-start justify-between">
-                    <div className="flex items-start space-x-4">
-                      <div className="bg-blue-100 p-3 rounded-full">
-                        <User className="h-5 w-5 text-blue-600" />
-                      </div>
-                      <div>
-                        <div className="flex items-center space-x-2">
-                          <h3 className="font-semibold">{patient.name}</h3>
-                          <span className={`text-xs px-2 py-1 rounded ${
-                            patient.status === 'active' ? 'bg-green-100 text-green-800' : 'bg-gray-100 text-gray-800'
-                          }`}>
-                            {patient.status}
-                          </span>
-                        </div>
-                        <div className="flex items-center space-x-4 mt-1 text-sm text-muted-foreground">
-                          <span className="flex items-center"><Mail className="h-3 w-3 mr-1" /> {patient.email}</span>
-                          <span className="flex items-center"><Phone className="h-3 w-3 mr-1" /> {patient.phone}</span>
-                        </div>
-                        <div className="flex items-center space-x-4 mt-1 text-sm text-muted-foreground">
-                          <span className="flex items-center"><Calendar className="h-3 w-3 mr-1" /> Age: {patient.age}</span>
-                          <span className="flex items-center"><FileText className="h-3 w-3 mr-1" /> Last visit: {patient.lastVisit}</span>
-                        </div>
-                        <div className="flex flex-wrap gap-1 mt-2">
-                          {patient.conditions.map((condition, i) => (
-                            <span key={i} className="text-xs bg-gray-100 px-2 py-1 rounded">
-                              {condition}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-                    <div className="flex space-x-2">
-                      <Button size="sm" variant="outline" onClick={() => router.push('/medical-records')}>View Records</Button>
-                      <Button size="sm" onClick={() => router.push('/appointments')}>Book Appointment</Button>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </TabsContent>
-
-        <TabsContent value="active" className="space-y-4">
-          {filteredPatients.filter(p => p.status === 'active').map((patient) => (
-            <Card key={patient.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className="bg-blue-100 p-3 rounded-full">
-                      <User className="h-5 w-5 text-blue-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{patient.name}</h3>
-                      <p className="text-sm text-muted-foreground">{patient.email}</p>
-                      <p className="text-sm text-muted-foreground">Last visit: {patient.lastVisit}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => router.push('/medical-records')}>View Records</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="inactive" className="space-y-4">
-          {filteredPatients.filter(p => p.status === 'inactive').map((patient) => (
-            <Card key={patient.id}>
-              <CardContent className="p-4">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start space-x-4">
-                    <div className="bg-gray-100 p-3 rounded-full">
-                      <User className="h-5 w-5 text-gray-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{patient.name}</h3>
-                      <p className="text-sm text-muted-foreground">{patient.email}</p>
-                      <p className="text-sm text-muted-foreground">Last visit: {patient.lastVisit}</p>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Reactivated', description: 'Patient account has been reactivated.' })}>Reactivate</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-      </Tabs>
+      {error ? (
+        <ErrorFallback reset={loadPatients} title="Patient Data Error" description={error.message} />
+      ) : loading ? (
+        <div className="py-12 text-center text-muted-foreground">Loading patients...</div>
+      ) : (
+        <Tabs defaultValue="all" className="space-y-4">
+          <TabsList>
+            <TabsTrigger value="all">All Patients ({filteredPatients.length})</TabsTrigger>
+            <TabsTrigger value="active">Active ({activePatients.length})</TabsTrigger>
+            <TabsTrigger value="onboarding">Onboarding ({onboardingPatients.length})</TabsTrigger>
+          </TabsList>
+          <TabsContent value="all">{renderPatients(filteredPatients)}</TabsContent>
+          <TabsContent value="active">{renderPatients(activePatients)}</TabsContent>
+          <TabsContent value="onboarding">{renderPatients(onboardingPatients)}</TabsContent>
+        </Tabs>
+      )}
     </div>
   )
 }

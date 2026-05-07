@@ -1,201 +1,257 @@
 'use client'
 
-import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useEffect, useMemo, useState } from 'react'
+import { Card, CardContent } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { Calendar, Clock, User, Video, Phone, MapPin, Search, Plus, CheckCircle, XCircle } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/contexts/auth-context'
+import { Calendar, Clock, MapPin, Plus, Search, User, Video, XCircle } from 'lucide-react'
+import { ErrorFallback } from '@/components/error-fallback'
+
+type Appointment = any
+type Person = { id: string; first_name: string; last_name: string; role: string }
+
+const appointmentTypes = ['in-person', 'telemedicine', 'home-visit'] as const
 
 export default function AppointmentsPage() {
+  const supabase = createClient()
+  const { user, profile } = useAuth()
+  const [appointments, setAppointments] = useState<Appointment[]>([])
+  const [patients, setPatients] = useState<Person[]>([])
+  const [doctors, setDoctors] = useState<Person[]>([])
   const [searchTerm, setSearchTerm] = useState('')
+  const [open, setOpen] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<Error | null>(null)
+  const [form, setForm] = useState({
+    patient_id: '',
+    doctor_id: '',
+    appointment_type: 'in-person',
+    date: '',
+    time: '',
+    reason_for_visit: '',
+  })
 
-  const appointments = [
-    { id: 1, patient: 'John Smith', doctor: 'Dr. Sarah Johnson', date: '2026-05-08', time: '10:00 AM', type: 'In-person', status: 'upcoming', department: 'General Practice' },
-    { id: 2, patient: 'Emily Johnson', doctor: 'Dr. Michael Chen', date: '2026-05-08', time: '11:30 AM', type: 'Telemedicine', status: 'upcoming', department: 'Pediatrics' },
-    { id: 3, patient: 'Robert Davis', doctor: 'Dr. Emily Davis', date: '2026-05-07', time: '9:00 AM', type: 'In-person', status: 'completed', department: 'Cardiology' },
-    { id: 4, patient: 'Lisa Wilson', doctor: 'Dr. James Wilson', date: '2026-05-07', time: '2:00 PM', type: 'Phone', status: 'cancelled', department: 'Emergency' },
-    { id: 5, patient: 'Michael Brown', doctor: 'Dr. Sarah Johnson', date: '2026-05-09', time: '3:00 PM', type: 'Telemedicine', status: 'upcoming', department: 'General Practice' },
-  ]
+  const names = useMemo(() => {
+    const map = new Map<string, string>()
+    ;[...patients, ...doctors].forEach((person) => {
+      map.set(person.id, `${person.first_name} ${person.last_name}`)
+    })
+    return map
+  }, [patients, doctors])
 
-  const filteredAppointments = appointments.filter(apt => 
-    apt.patient.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    apt.doctor.toLowerCase().includes(searchTerm.toLowerCase())
+  const loadData = async () => {
+    if (!user) return
+    setLoading(true)
+
+    let query = supabase.from('appointments').select('*').order('scheduled_at', { ascending: true })
+    if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
+    if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
+    if (profile?.organization_id && ['admin', 'nurse', 'pharmacist', 'lab_technician'].includes(profile.role)) {
+      query = query.eq('organization_id', profile.organization_id)
+    }
+
+    const [{ data: appointmentRows, error }, { data: patientRows }, { data: doctorRows }] = await Promise.all([
+      query,
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'patient').order('last_name'),
+      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'doctor').order('last_name'),
+    ])
+
+    if (error) {
+      toast({ title: 'Could not load appointments', description: error.message, variant: 'destructive' })
+      setError(error as any)
+    } else {
+      setAppointments(appointmentRows || [])
+      setPatients(patientRows || [])
+      setDoctors(doctorRows || [])
+      setError(null)
+    }
+    setLoading(false)
+  }
+
+  useEffect(() => {
+    loadData()
+  }, [user?.id, profile?.role, profile?.organization_id])
+
+  const filteredAppointments = appointments.filter((appointment) => {
+    const patient = names.get(appointment.patient_id) || ''
+    const doctor = names.get(appointment.doctor_id) || ''
+    return `${patient} ${doctor} ${appointment.reason_for_visit || ''}`.toLowerCase().includes(searchTerm.toLowerCase())
+  })
+
+  const byStatus = (statuses: string[]) => filteredAppointments.filter((appointment) => statuses.includes(appointment.status))
+
+  const createAppointment = async () => {
+    if (!form.patient_id || !form.doctor_id || !form.date || !form.time) {
+      toast({ title: 'Missing appointment details', description: 'Select patient, doctor, date, and time.', variant: 'destructive' })
+      return
+    }
+
+    const scheduledAt = new Date(`${form.date}T${form.time}`).toISOString()
+    const { error } = await supabase.from('appointments').insert({
+      patient_id: form.patient_id,
+      doctor_id: form.doctor_id,
+      organization_id: profile?.organization_id,
+      appointment_type: form.appointment_type,
+      scheduled_at: scheduledAt,
+      reason_for_visit: form.reason_for_visit,
+      status: 'pending',
+      priority: 'normal',
+    })
+
+    if (error) {
+      toast({ title: 'Booking failed', description: error.message, variant: 'destructive' })
+      return
+    }
+
+    toast({ title: 'Appointment booked', description: 'The appointment was saved to Supabase.' })
+    setOpen(false)
+    await loadData()
+  }
+
+  const updateStatus = async (id: string, status: string) => {
+    const { error } = await supabase.from('appointments').update({ status }).eq('id', id)
+    if (error) {
+      toast({ title: 'Update failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    toast({ title: 'Status updated', description: `Appointment marked as ${status.replace('_', ' ')}.` })
+    await loadData()
+  }
+
+  const deleteAppointment = async (id: string) => {
+    if (!confirm('Are you sure you want to delete this appointment?')) return
+    const { error } = await supabase.from('appointments').delete().eq('id', id)
+    if (error) {
+      toast({ title: 'Delete failed', description: error.message, variant: 'destructive' })
+      return
+    }
+    toast({ title: 'Appointment deleted' })
+    await loadData()
+  }
+
+  const renderAppointments = (rows: Appointment[]) => (
+    <div className="space-y-4">
+      {rows.length === 0 && (
+        <Card>
+          <CardContent className="p-8 text-center text-muted-foreground">No appointments found.</CardContent>
+        </Card>
+      )}
+      {rows.map((appointment) => {
+        const scheduled = new Date(appointment.scheduled_at)
+        return (
+          <Card key={appointment.id}>
+            <CardContent className="p-4">
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+                <div className="flex items-start gap-4">
+                  <div className="rounded-full bg-sky-100 p-3">
+                    <User className="h-5 w-5 text-sky-700" />
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-semibold">{names.get(appointment.patient_id) || 'Patient'}</h3>
+                      <Badge variant="outline">{appointment.status.replace('_', ' ')}</Badge>
+                    </div>
+                    <p className="text-sm text-muted-foreground">Doctor: {names.get(appointment.doctor_id) || 'Unassigned'}</p>
+                    <div className="flex flex-wrap gap-3 text-sm text-muted-foreground">
+                      <span className="flex items-center gap-1"><Calendar className="h-3 w-3" />{scheduled.toLocaleDateString()}</span>
+                      <span className="flex items-center gap-1"><Clock className="h-3 w-3" />{scheduled.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span className="flex items-center gap-1">
+                        {appointment.appointment_type === 'telemedicine' ? <Video className="h-3 w-3" /> : <MapPin className="h-3 w-3" />}
+                        {appointment.appointment_type}
+                      </span>
+                    </div>
+                    {appointment.reason_for_visit && <p className="text-sm">{appointment.reason_for_visit}</p>}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {appointment.status !== 'completed' && (
+                    <Button size="sm" onClick={() => updateStatus(appointment.id, 'completed')}>Complete</Button>
+                  )}
+                  {!['cancelled', 'completed'].includes(appointment.status) && (
+                    <Button size="sm" variant="destructive" onClick={() => updateStatus(appointment.id, appointment.status === 'pending' ? 'cancelled' : 'no_show')}>
+                      <XCircle className="mr-1 h-4 w-4" /> Cancel
+                    </Button>
+                  )}
+                  <Button size="sm" variant="ghost" className="text-destructive hover:bg-destructive/10" onClick={() => deleteAppointment(appointment.id)}>Delete</Button>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        )
+      })}
+    </div>
   )
 
-  const upcomingAppointments = filteredAppointments.filter(apt => apt.status === 'upcoming')
-  const completedAppointments = filteredAppointments.filter(apt => apt.status === 'completed')
-  const cancelledAppointments = filteredAppointments.filter(apt => apt.status === 'cancelled')
-
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex justify-between items-center">
+    <div className="space-y-6 p-6">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <h1 className="text-3xl font-bold">Appointments</h1>
-        <Dialog>
+        <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild>
-            <Button>
-              <Plus className="mr-2 h-4 w-4" />
-              Book Appointment
-            </Button>
+            <Button><Plus className="mr-2 h-4 w-4" />Book Appointment</Button>
           </DialogTrigger>
           <DialogContent className="max-w-md">
-            <DialogHeader>
-              <DialogTitle>Book New Appointment</DialogTitle>
-            </DialogHeader>
+            <DialogHeader><DialogTitle>Book New Appointment</DialogTitle></DialogHeader>
             <div className="space-y-4">
               <div className="space-y-2">
-                <Label>Patient Name</Label>
-                <Input placeholder="Enter patient name" />
+                <Label>Patient</Label>
+                <Select value={form.patient_id} onValueChange={(value) => setForm({ ...form, patient_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select patient" /></SelectTrigger>
+                  <SelectContent>{patients.map((patient) => <SelectItem key={patient.id} value={patient.id}>{patient.first_name} {patient.last_name}</SelectItem>)}</SelectContent>
+                </Select>
               </div>
               <div className="space-y-2">
                 <Label>Doctor</Label>
-                <Select>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select doctor" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="dr-johnson">Dr. Sarah Johnson</SelectItem>
-                    <SelectItem value="dr-chen">Dr. Michael Chen</SelectItem>
-                    <SelectItem value="dr-davis">Dr. Emily Davis</SelectItem>
-                    <SelectItem value="dr-wilson">Dr. James Wilson</SelectItem>
-                  </SelectContent>
+                <Select value={form.doctor_id} onValueChange={(value) => setForm({ ...form, doctor_id: value })}>
+                  <SelectTrigger><SelectValue placeholder="Select doctor" /></SelectTrigger>
+                  <SelectContent>{doctors.map((doctor) => <SelectItem key={doctor.id} value={doctor.id}>{doctor.first_name} {doctor.last_name}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label>Date</Label>
-                <Input type="date" />
-              </div>
-              <div className="space-y-2">
-                <Label>Time</Label>
-                <Input type="time" />
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-2"><Label>Date</Label><Input type="date" value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} /></div>
+                <div className="space-y-2"><Label>Time</Label><Input type="time" value={form.time} onChange={(event) => setForm({ ...form, time: event.target.value })} /></div>
               </div>
               <div className="space-y-2">
                 <Label>Type</Label>
-                <Select>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="in-person">In-person</SelectItem>
-                    <SelectItem value="telemedicine">Telemedicine</SelectItem>
-                    <SelectItem value="phone">Phone</SelectItem>
-                  </SelectContent>
+                <Select value={form.appointment_type} onValueChange={(value) => setForm({ ...form, appointment_type: value })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>{appointmentTypes.map((type) => <SelectItem key={type} value={type}>{type}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label>Reason for Visit</Label>
-                <Input placeholder="Brief description" />
-              </div>
-              <Button className="w-full" onClick={() => toast({ title: 'Appointment Booked', description: 'New appointment scheduled successfully.' })}>Confirm Booking</Button>
+              <div className="space-y-2"><Label>Reason</Label><Input value={form.reason_for_visit} onChange={(event) => setForm({ ...form, reason_for_visit: event.target.value })} /></div>
+              <Button className="w-full" onClick={createAppointment}>Confirm Booking</Button>
             </div>
           </DialogContent>
         </Dialog>
       </div>
 
-      <div className="flex items-center space-x-2">
+      <div className="flex max-w-sm items-center gap-2">
         <Search className="h-4 w-4 text-muted-foreground" />
-        <Input 
-          placeholder="Search appointments..." 
-          value={searchTerm}
-          onChange={(e) => setSearchTerm(e.target.value)}
-          className="max-w-sm"
-        />
+        <Input placeholder="Search appointments..." value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} />
       </div>
 
-      <Tabs defaultValue="upcoming" className="space-y-4">
+      {error ? (
+        <ErrorFallback reset={loadData} title="Appointment Data Error" description={error.message} />
+      ) : (
+        <Tabs defaultValue="upcoming" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="upcoming">Upcoming ({upcomingAppointments.length})</TabsTrigger>
-          <TabsTrigger value="completed">Completed ({completedAppointments.length})</TabsTrigger>
-          <TabsTrigger value="cancelled">Cancelled ({cancelledAppointments.length})</TabsTrigger>
+          <TabsTrigger value="upcoming">Upcoming ({byStatus(['pending', 'confirmed', 'checked_in', 'in_progress']).length})</TabsTrigger>
+          <TabsTrigger value="completed">Completed ({byStatus(['completed']).length})</TabsTrigger>
+          <TabsTrigger value="cancelled">Cancelled ({byStatus(['cancelled', 'no_show']).length})</TabsTrigger>
         </TabsList>
-
-        <TabsContent value="upcoming" className="space-y-4">
-          {upcomingAppointments.map((appointment) => (
-            <Card key={appointment.id}>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="bg-blue-100 p-3 rounded-full">
-                      <User className="h-5 w-5 text-blue-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{appointment.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{appointment.doctor}</p>
-                      <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-                        <span className="flex items-center"><Calendar className="h-3 w-3 mr-1" /> {appointment.date}</span>
-                        <span className="flex items-center"><Clock className="h-3 w-3 mr-1" /> {appointment.time}</span>
-                        <span className="flex items-center">
-                          {appointment.type === 'Telemedicine' ? <Video className="h-3 w-3 mr-1" /> : 
-                           appointment.type === 'Phone' ? <Phone className="h-3 w-3 mr-1" /> : <MapPin className="h-3 w-3 mr-1" />}
-                          {appointment.type}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Button size="sm" variant="outline" onClick={() => toast({ title: 'Reschedule', description: 'Opening rescheduling dialog...' })}>Reschedule</Button>
-                    <Button size="sm" variant="destructive" onClick={() => toast({ title: 'Cancelled', description: 'Appointment has been cancelled.' })}>Cancel</Button>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="completed" className="space-y-4">
-          {completedAppointments.map((appointment) => (
-            <Card key={appointment.id}>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="bg-green-100 p-3 rounded-full">
-                      <CheckCircle className="h-5 w-5 text-green-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{appointment.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{appointment.doctor}</p>
-                      <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-                        <span className="flex items-center"><Calendar className="h-3 w-3 mr-1" /> {appointment.date}</span>
-                        <span className="flex items-center"><Clock className="h-3 w-3 mr-1" /> {appointment.time}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => toast({ title: 'Visit Notes', description: 'Loading clinical notes...' })}>View Notes</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-
-        <TabsContent value="cancelled" className="space-y-4">
-          {cancelledAppointments.map((appointment) => (
-            <Card key={appointment.id}>
-              <CardContent className="p-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-4">
-                    <div className="bg-red-100 p-3 rounded-full">
-                      <XCircle className="h-5 w-5 text-red-600" />
-                    </div>
-                    <div>
-                      <h3 className="font-semibold">{appointment.patient}</h3>
-                      <p className="text-sm text-muted-foreground">{appointment.doctor}</p>
-                      <div className="flex items-center space-x-2 text-sm text-muted-foreground">
-                        <span className="flex items-center"><Calendar className="h-3 w-3 mr-1" /> {appointment.date}</span>
-                        <span className="flex items-center"><Clock className="h-3 w-3 mr-1" /> {appointment.time}</span>
-                      </div>
-                    </div>
-                  </div>
-                  <Button size="sm" onClick={() => toast({ title: 'Rebooked', description: 'Appointment rescheduled successfully.' })}>Rebook</Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </TabsContent>
-      </Tabs>
+        <TabsContent value="upcoming">{loading ? 'Loading appointments...' : renderAppointments(byStatus(['pending', 'confirmed', 'checked_in', 'in_progress']))}</TabsContent>
+        <TabsContent value="completed">{renderAppointments(byStatus(['completed']))}</TabsContent>
+        <TabsContent value="cancelled">{renderAppointments(byStatus(['cancelled', 'no_show']))}</TabsContent>
+        </Tabs>
+      )}
     </div>
   )
 }
