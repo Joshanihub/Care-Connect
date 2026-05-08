@@ -3,8 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "engines": {
-    "node": "18.x",
-    "npm": "9.x"
+    "node": ">=20",
+    "npm": ">=9"
   },
   "scripts": {
     "dev": "next dev",
@@ -44,7 +44,7 @@
     "security:generate-secrets": "node scripts/security-check.js --generate-secrets",
     "security:audit": "npm audit --audit-level=moderate",
     "security:scan": "npm run security:check && npm run security:audit",
-    "postinstall": "npm rebuild || true"
+    "postinstall": "if [ \"$NETLIFY\" != \"true\" ]; then npm rebuild; fi || true"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.95.0",
