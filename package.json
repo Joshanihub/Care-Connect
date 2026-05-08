@@ -2,6 +2,10 @@
   "name": "care-connect",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": "18.x",
+    "npm": "9.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
@@ -39,7 +43,8 @@
     "security:check": "node scripts/security-check.js",
     "security:generate-secrets": "node scripts/security-check.js --generate-secrets",
     "security:audit": "npm audit --audit-level=moderate",
-    "security:scan": "npm run security:check && npm run security:audit"
+    "security:scan": "npm run security:check && npm run security:audit",
+    "postinstall": "npm rebuild || true"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.95.0",
