@@ -7,7 +7,7 @@ import {
 } from './email-templates';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
-const fromEmail = process.env.RESEND_FROM_EMAIL || 'CareConnect <onboarding@resend.dev>';
+const fromEmail = process.env.RESEND_FROM_EMAIL || 'joshnn25072002@gmail.com';
 const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
 
 export async function sendVerificationEmail(email: string, token: string, firstName: string) {

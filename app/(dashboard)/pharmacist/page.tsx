@@ -7,26 +7,79 @@ import { Badge } from '@/components/ui/badge'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
 import { toast } from '@/hooks/use-toast'
-import { AlertTriangle, CheckCircle, Clock, Package, Pill, TrendingUp } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, Package, Pill, TrendingUp, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 
 export default function PharmacistDashboard() {
   const supabase = createClient()
   const { profile } = useAuth()
   const [prescriptions, setPrescriptions] = useState<any[]>([])
   const [patients, setPatients] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    prescriptions: false,
+    patients: false
+  })
 
   const names = useMemo(() => new Map(patients.map((patient) => [patient.id, `${patient.first_name} ${patient.last_name}`])), [patients])
 
   const loadData = async () => {
-    let query = supabase.from('prescriptions').select('*').order('created_at', { ascending: false }).limit(50)
-    if (profile?.organization_id) query = query.eq('organization_id', profile.organization_id)
-    const [{ data: rows, error }, { data: patientRows }] = await Promise.all([
-      query,
-      supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
-    ])
-    if (error) toast({ title: 'Could not load prescriptions', description: error.message, variant: 'destructive' })
-    setPrescriptions(rows || [])
-    setPatients(patientRows || [])
+    if (!profile?.organization_id) return
+    setLoading(true)
+    
+    // Set loading states
+    setLoadingStates({
+      prescriptions: true,
+      patients: true
+    })
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      // Load prescriptions with timeout
+      try {
+        let query = supabase.from('prescriptions').select('*').order('created_at', { ascending: false }).limit(50)
+        if (profile.organization_id) query = query.eq('organization_id', profile.organization_id)
+        
+        const prescriptionsResult = await Promise.race([query, timeoutPromise]) as any
+        if (prescriptionsResult.error) throw prescriptionsResult.error
+        setPrescriptions(prescriptionsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load prescriptions:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load prescriptions', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, prescriptions: false }))
+      }
+      
+      // Load patients with timeout
+      try {
+        const patientsResult = await Promise.race([
+          supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
+          timeoutPromise
+        ]) as any
+        
+        if (patientsResult.error) throw patientsResult.error
+        setPatients(patientsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load patients:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load patient data', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, patients: false }))
+      }
+      
+    } catch (err) {
+      console.error('Pharmacist dashboard loading error:', err)
+      toast({ title: 'Connection error', description: 'Failed to sync your pharmacy data.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -49,7 +102,10 @@ export default function PharmacistDashboard() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Pharmacist Dashboard</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Pharmacist Dashboard - {pending.length} pending prescriptions</p>
+        </div>
         <Button variant="outline" onClick={loadData}>Refresh Queue</Button>
       </div>
 

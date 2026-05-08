@@ -24,13 +24,29 @@ export default function BillingPage() {
   const loadPayments = async () => {
     if (!user) return
     setLoading(true)
-    let query = supabase.from('payments').select('*').order('created_at', { ascending: false })
-    if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
-    if (profile?.organization_id && profile.role !== 'patient') query = query.eq('organization_id', profile.organization_id)
-    const { data, error } = await query
-    if (error) toast({ title: 'Could not load payments', description: error.message, variant: 'destructive' })
-    setPayments(data || [])
-    setLoading(false)
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      let query = supabase.from('payments').select('*').order('created_at', { ascending: false })
+      if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
+      if (profile?.organization_id && profile.role !== 'patient') query = query.eq('organization_id', profile.organization_id)
+      
+      const result = await Promise.race([query, timeoutPromise]) as any
+      if (result.error) throw result.error
+      
+      setPayments(result.data || [])
+    } catch (error) {
+      console.error('Failed to load payments:', error)
+      if (!(error as Error).message.includes('timeout')) {
+        toast({ title: 'Could not load payments', description: (error as Error).message, variant: 'destructive' })
+      }
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {

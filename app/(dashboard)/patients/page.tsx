@@ -12,7 +12,8 @@ import { useRouter } from 'next/navigation'
 import { toast } from '@/hooks/use-toast'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
-import { Search, User, Plus, Phone, FileText, Calendar } from 'lucide-react'
+import { Search, User, Plus, Phone, FileText, Calendar, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 import { ErrorFallback } from '@/components/error-fallback'
 
 type PatientRow = any
@@ -24,6 +25,9 @@ export default function PatientsPage() {
   const [searchTerm, setSearchTerm] = useState('')
   const [patients, setPatients] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    patients: false
+  })
   const [error, setError] = useState<Error | null>(null)
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
@@ -35,27 +39,39 @@ export default function PatientsPage() {
   })
 
   const loadPatients = async () => {
-    setLoading(true)
-    let query = supabase
-      .from('profiles')
-      .select('*, patients(*)')
-      .eq('role', 'patient')
-      .order('last_name')
+    setLoadingStates({ ...loadingStates, patients: true })
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      let query = supabase
+        .from('profiles')
+        .select('*, patients(*)')
+        .eq('role', 'patient')
+        .order('last_name')
 
-    if (profile?.organization_id && profile.role !== 'superadmin') {
-      query = query.eq('organization_id', profile.organization_id)
-    }
+      if (profile?.organization_id && profile.role !== 'superadmin') {
+        query = query.eq('organization_id', profile.organization_id)
+      }
 
-    const { data, error } = await query
+      const result = await Promise.race([query, timeoutPromise]) as any
+      if (result.error) throw result.error
 
-    if (error) {
-      toast({ title: 'Could not load patients', description: error.message, variant: 'destructive' })
-      setError(error as any)
-    } else {
-      setPatients(data || [])
+      setPatients(result.data || [])
       setError(null)
+    } catch (err) {
+      console.error('Failed to load patients:', err)
+      if (!(err as Error).message.includes('timeout')) {
+        toast({ title: 'Could not load patients', description: (err as Error).message, variant: 'destructive' })
+      }
+      setError(err as Error)
+    } finally {
+      setLoadingStates({ ...loadingStates, patients: false })
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   const deletePatient = async (id: string) => {
@@ -158,7 +174,10 @@ export default function PatientsPage() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Patient Management</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Patient Management - {activePatients.length} active patients</p>
+        </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />Add Patient</Button></DialogTrigger>
           <DialogContent className="max-w-md">

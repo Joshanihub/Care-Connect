@@ -34,8 +34,13 @@ import {
   X,
   ShieldCheck,
   Command,
-  MapPin
+  MapPin,
+  BellRing,
+  Check,
+  Heart,
+  AlertTriangle
 } from 'lucide-react'
+import { NotificationCenter } from '@/components/notifications/notification-center'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
@@ -64,7 +69,7 @@ export default function DashboardLayout({
       if (!loading && !profile && !authError) {
         setLocalError(new Error('Initializing took longer than expected. This might be a connection issue.'))
       }
-    }, 8000)
+    }, 3000)
 
     return () => clearTimeout(timer)
   }, [loading, profile, authError])
@@ -99,7 +104,7 @@ export default function DashboardLayout({
               transition={{ duration: 2, repeat: Infinity }}
             />
           </div>
-          <p className="text-lg font-medium text-muted-foreground animate-pulse">Initializing CareConnect...</p>
+          <p className="text-lg font-medium text-muted-foreground animate-pulse">Syncing Clinical Data...</p>
         </div>
       </div>
     )
@@ -263,10 +268,7 @@ export default function DashboardLayout({
               <span>Clinic Online</span>
             </div>
             
-            <Button variant="ghost" size="icon" className="relative text-slate-600">
-              <Bell className="h-5 w-5" />
-              <span className="absolute top-2 right-2 h-2 w-2 bg-red-500 rounded-full border-2 border-white" />
-            </Button>
+            <NotificationCenter />
             
             <Badge variant="outline" className="hidden lg:flex border-primary/20 text-primary bg-primary/5 uppercase text-[10px] tracking-widest font-bold px-2 py-1">
               {profile.organizations?.name || 'Individual Practice'}

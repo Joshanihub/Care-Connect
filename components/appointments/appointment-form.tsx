@@ -105,7 +105,7 @@ export function AppointmentForm({ doctors, patientId, onSuccess }: AppointmentFo
                         <User className="h-4 w-4" />
                         {doctor.profile.first_name} {doctor.profile.last_name}
                         <span className="text-sm text-muted-foreground">
-                          - {doctor.specializations[0]}
+                          - Doctor
                         </span>
                       </div>
                     </SelectItem>

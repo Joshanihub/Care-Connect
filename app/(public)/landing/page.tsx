@@ -1,10 +1,20 @@
 'use client'
 
 import Link from 'next/link'
+import { useRouter } from 'next/navigation'
 import { motion, type Variants } from 'framer-motion'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
+import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
+import { 
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { toast } from '@/hooks/use-toast'
+import { useAuth } from '@/contexts/auth-context'
 import { 
   Stethoscope, 
   Users, 
@@ -18,10 +28,34 @@ import {
   Activity,
   Zap,
   Lock,
-  Globe
+  Globe,
+  UserCircle,
+  ChevronDown,
+  Settings
 } from 'lucide-react'
 
 export default function LandingPage() {
+  const router = useRouter()
+  const { user, profile, loading, signOut } = useAuth()
+  
+  // Get dashboard path for authenticated users
+  const getDashboardPath = () => {
+    if (!profile) return '/patient'
+    return profile.role === 'patient' ? '/patient' : 
+           profile.role === 'doctor' ? '/doctor' : 
+           profile.role === 'admin' || profile.role === 'superadmin' ? '/admin' : 
+           '/dashboard'
+  }
+
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      toast({ title: 'Signed out', description: 'See you again soon!' })
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to sign out', variant: 'destructive' })
+    }
+  }
+
   const containerVariants: Variants = {
     hidden: { opacity: 0 },
     visible: {
@@ -61,10 +95,69 @@ export default function LandingPage() {
             <Link href="#security" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Security</Link>
           </div>
           <div className="flex items-center gap-4">
-            <Link href="/login" className="text-sm font-medium hover:text-primary transition-colors">Login</Link>
-            <Link href="/register">
-              <Button size="sm" className="rounded-full px-6">Get Started</Button>
-            </Link>
+            {loading ? (
+              <div className="flex items-center gap-2">
+                <div className="h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 animate-pulse flex items-center justify-center">
+                  <div className="h-4 w-4 bg-gray-400 dark:bg-gray-500 rounded-full animate-pulse"></div>
+                </div>
+                <span className="text-sm text-gray-500 dark:text-gray-400 animate-pulse">Loading...</span>
+              </div>
+            ) : user ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" className="relative h-8 w-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
+                    <Avatar className="h-8 w-8">
+                      <AvatarImage src={profile?.avatar_url || undefined} alt={profile?.first_name || 'User'} />
+                      <AvatarFallback className="bg-primary text-primary-foreground">
+                        {profile?.first_name?.[0]}{profile?.last_name?.[0]}
+                      </AvatarFallback>
+                    </Avatar>
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="w-56" align="end" forceMount>
+                  <div className="flex items-center justify-start gap-2 p-2">
+                    <div className="flex flex-col space-y-1 leading-none">
+                      <p className="font-medium">
+                        {profile?.first_name} {profile?.last_name}
+                      </p>
+                      <p className="w-[200px] truncate text-sm text-muted-foreground">
+                        {user?.email}
+                      </p>
+                    </div>
+                  </div>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem asChild>
+                    <Link href={getDashboardPath()} className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
+                      <UserCircle className="h-4 w-4" />
+                      Dashboard
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/profile" className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
+                      <UserCircle className="h-4 w-4" />
+                      Profile
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/settings" className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
+                      <Settings className="h-4 w-4" />
+                      Settings
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-900/20 transition-colors" onClick={handleSignOut}>
+                    Log out
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : (
+              <>
+                <Link href="/login" className="text-sm font-medium hover:text-primary transition-colors">Login</Link>
+                <Link href="/register">
+                  <Button size="sm" className="rounded-full px-6">Get Started</Button>
+                </Link>
+              </>
+            )}
           </div>
         </div>
       </nav>

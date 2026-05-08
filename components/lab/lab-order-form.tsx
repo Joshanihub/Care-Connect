@@ -52,7 +52,7 @@ export function LabOrderForm({ patientId, appointmentId, doctorId, onSuccess }: 
       await createLabOrder.mutateAsync({
         patient_id: patientId,
         doctor_id: doctorId || '',
-        appointment_id: appointmentId,
+        appointment_id: appointmentId || undefined,
         tests: tests as any,
         status: 'ordered',
         priority: formData.priority,

@@ -110,30 +110,30 @@ export async function middleware(req: NextRequest) {
     return NextResponse.redirect(loginUrl)
   }
 
-  // Use service role client only for fetching profile to ensure we get it even if RLS is strict
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  )
+  // Optimize: Get role from user_metadata first to avoid DB query
+  let role = session.user.user_metadata?.role
 
-  const { data: profile } = await supabaseAdmin
-    .from('profiles')
-    .select('role, onboarding_completed')
-    .eq('id', session.user.id)
-    .single()
+  if (!role) {
+    // Fallback to DB if metadata is missing
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    )
 
-  if (!profile) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('role')
+      .eq('id', session.user.id)
+      .single()
+    
+    role = profile?.role
+  }
+
+  if (!role) {
     return NextResponse.redirect(new URL('/register', req.url))
   }
 
-  /*
-  if (!profile.onboarding_completed && !pathname.startsWith('/onboarding') && !pathname.startsWith('/api')) {
-    return NextResponse.redirect(new URL('/onboarding', req.url))
-  }
-  */
-
   // RBAC
-  const role = profile.role
   const roleRoutes: Record<string, string[]> = {
     patient: ['/patient', '/appointments', '/medical-records', '/prescriptions', '/telemedicine', '/symptom-checker', '/billing', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],
     doctor: ['/doctor', '/appointments', '/patients', '/medical-records', '/prescriptions', '/telemedicine', '/profile', '/settings', '/help', '/clinic-locator', '/messages', '/notifications'],

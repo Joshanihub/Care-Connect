@@ -14,16 +14,24 @@ import {
   Clock, 
   DollarSign, 
   FileText, 
-  Star, 
   Users, 
+  Heart, 
+  Stethoscope, 
+  Video, 
+  VideoOff, 
+  CheckCircle2, 
+  Monitor, 
+  PhoneOff, 
+  ScreenShare, 
+  User, 
   ChevronRight, 
   Play, 
-  CheckCircle2, 
   MessageSquare,
-  Activity,
   TrendingUp,
-  Stethoscope
+  Star,
+  Activity
 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 import { LoadingFallback, ErrorFallback } from '@/components/error-fallback'
 import { ClinicalDecisionSupport } from '@/components/medical/clinical-decision-support'
 
@@ -46,7 +54,7 @@ type DoctorStats = {
 
 export default function DoctorDashboard() {
   const router = useRouter()
-  const { user } = useAuth()
+  const { user, profile } = useAuth()
   const supabase = useMemo(() => createClient(), [])
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [stats, setStats] = useState<DoctorStats | null>(null)
@@ -113,7 +121,7 @@ export default function DoctorDashboard() {
       {/* Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="text-4xl font-extrabold tracking-tight">Clinical Overview</h1>
+          <h1 className="text-4xl font-extrabold tracking-tight">{getTimeBasedGreeting()}, Dr. {getUserDisplayName(profile)}</h1>
           <p className="mt-2 text-lg text-muted-foreground">You have {queue.length} patients in your active queue today.</p>
         </div>
         <div className="flex gap-3">

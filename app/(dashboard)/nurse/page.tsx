@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/auth-context'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
-import { AlertTriangle, CheckCircle, Clipboard, Clock, Heart, Thermometer, Users } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clipboard, Clock, Heart, Thermometer, Users, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 
 type Appointment = {
   id: string
@@ -38,41 +39,86 @@ export default function NurseDashboard() {
   const [queue, setQueue] = useState<Appointment[]>([])
   const [vitals, setVitals] = useState<VitalSign[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    queue: false,
+    vitals: false
+  })
 
   const loadDashboard = async () => {
     if (!profile?.organization_id) return
     setLoading(true)
+    
+    // Set loading states
+    setLoadingStates({
+      queue: true,
+      vitals: false
+    })
+    
     const start = new Date()
     start.setHours(0, 0, 0, 0)
     const end = new Date(start)
     end.setDate(end.getDate() + 1)
-
-    const [queueResult, vitalsResult] = await Promise.all([
-      supabase
-        .from('appointments')
-        .select('id, patient_id, reason_for_visit, priority, status, scheduled_at, patients(profiles(first_name,last_name))')
-        .eq('organization_id', profile.organization_id)
-        .gte('scheduled_at', start.toISOString())
-        .lt('scheduled_at', end.toISOString())
-        .in('status', ['confirmed', 'checked_in', 'in_progress'])
-        .order('scheduled_at', { ascending: true }),
-      supabase
-        .from('vital_signs')
-        .select('id, patient_id, blood_pressure_systolic, blood_pressure_diastolic, heart_rate, temperature, recorded_at, patients(profiles(first_name,last_name))')
-        .eq('organization_id', profile.organization_id)
-        .gte('recorded_at', start.toISOString())
-        .order('recorded_at', { ascending: false })
-        .limit(6),
-    ])
-
-    const firstError = queueResult.error ?? vitalsResult.error
-    if (firstError) {
-      toast({ title: 'Nurse dashboard unavailable', description: firstError.message, variant: 'destructive' })
-    } else {
-      setQueue((queueResult.data ?? []) as Appointment[])
-      setVitals((vitalsResult.data ?? []) as VitalSign[])
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      // Load queue with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, queue: true }))
+        const queuePromise = supabase
+          .from('appointments')
+          .select('id, patient_id, reason_for_visit, priority, status, scheduled_at, patients(profiles(first_name,last_name))')
+          .eq('organization_id', profile.organization_id)
+          .in('status', ['confirmed', 'checked_in', 'in_progress'])
+          .gte('scheduled_at', start.toISOString())
+          .lt('scheduled_at', end.toISOString())
+          .order('scheduled_at', { ascending: true })
+        
+        const queueResult = await Promise.race([queuePromise, timeoutPromise]) as any
+        if (queueResult.error) throw queueResult.error
+        setQueue(queueResult.data || [])
+      } catch (err) {
+        console.error('Failed to load queue:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load patient queue', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, queue: false }))
+      }
+      
+      // Load vitals with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, vitals: true }))
+        const vitalsPromise = supabase
+          .from('vital_signs')
+          .select('id, patient_id, blood_pressure_systolic, blood_pressure_diastolic, heart_rate, temperature, recorded_at, patients(profiles(first_name,last_name))')
+          .eq('organization_id', profile.organization_id)
+          .gte('recorded_at', start.toISOString())
+          .lt('recorded_at', end.toISOString())
+          .order('recorded_at', { ascending: false })
+          .limit(10)
+        
+        const vitalsResult = await Promise.race([vitalsPromise, timeoutPromise]) as any
+        if (vitalsResult.error) throw vitalsResult.error
+        setVitals(vitalsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load vitals:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load vital signs', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, vitals: false }))
+      }
+      
+    } catch (err) {
+      console.error('Nurse dashboard loading error:', err)
+      toast({ title: 'Connection error', description: 'Failed to sync your clinical data.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   useEffect(() => {
@@ -112,7 +158,10 @@ export default function NurseDashboard() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <h1 className="text-3xl font-bold">Nurse Dashboard</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Nurse Dashboard - {queue.length} patients in your queue today</p>
+        </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => router.push('/appointments')}>View Schedule</Button>
           <Button onClick={() => router.push('/medical-records')}>Add Vitals</Button>
@@ -120,10 +169,10 @@ export default function NurseDashboard() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <StatCard title="Patients Today" icon={<Users className="h-4 w-4 text-muted-foreground" />} value={queue.length} note={`${remaining} waiting`} />
-        <StatCard title="Vitals Recorded" icon={<Heart className="h-4 w-4 text-muted-foreground" />} value={vitals.length} note="Today" />
-        <StatCard title="Pending Tasks" icon={<Clipboard className="h-4 w-4 text-muted-foreground" />} value={remaining} note={`${urgentCount} urgent`} />
-        <StatCard title="Active Queue" icon={<Clock className="h-4 w-4 text-muted-foreground" />} value={queue.filter((item) => item.status === 'in_progress').length} />
+        <StatCard title="Patients Today" icon={<Users className="h-4 w-4 text-muted-foreground" />} value={loadingStates.queue ? <Loader2 className="h-4 w-4 animate-spin" /> : queue.length} note={!loadingStates.queue ? `${remaining} waiting` : undefined} />
+        <StatCard title="Vitals Recorded" icon={<Heart className="h-4 w-4 text-muted-foreground" />} value={loadingStates.vitals ? <Loader2 className="h-4 w-4 animate-spin" /> : vitals.length} note="Today" />
+        <StatCard title="Pending Tasks" icon={<Clipboard className="h-4 w-4 text-muted-foreground" />} value={loadingStates.queue ? <Loader2 className="h-4 w-4 animate-spin" /> : remaining} note={!loadingStates.queue ? `${urgentCount} urgent` : undefined} />
+        <StatCard title="Active Queue" icon={<Clock className="h-4 w-4 text-muted-foreground" />} value={loadingStates.queue ? <Loader2 className="h-4 w-4 animate-spin" /> : queue.filter((item) => item.status === 'in_progress').length} />
       </div>
 
       <Card>
@@ -221,7 +270,7 @@ export default function NurseDashboard() {
   )
 }
 
-function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: string | number; note?: string }) {
+function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: string | number | ReactNode; note?: string | undefined }) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

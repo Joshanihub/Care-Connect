@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/auth-context'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
-import { Activity, AlertCircle, Calendar, DollarSign, TrendingUp, Users } from 'lucide-react'
+import { Activity, AlertCircle, Calendar, DollarSign, TrendingUp, Users, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 
 type Profile = { id: string; role: string; first_name: string | null; last_name: string | null; is_verified: boolean | null }
 type Appointment = { id: string; status: string; priority: string | null; scheduled_at: string; reason_for_visit: string | null }
@@ -23,39 +24,101 @@ export default function AdminDashboard() {
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
   const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    profiles: false,
+    appointments: false,
+    payments: false
+  })
 
   useEffect(() => {
     const loadDashboard = async () => {
       if (!profile?.organization_id) return
       setLoading(true)
+      
+      // Set loading states
+      setLoadingStates({
+        profiles: true,
+        appointments: true,
+        payments: true
+      })
+      
       const start = new Date()
       start.setHours(0, 0, 0, 0)
       const end = new Date(start)
       end.setDate(end.getDate() + 1)
-
-      const [profilesResult, appointmentsResult, paymentsResult] = await Promise.all([
-        supabase.from('profiles').select('id, role, first_name, last_name, is_verified').eq('organization_id', profile.organization_id),
-        supabase
-          .from('appointments')
-          .select('id, status, priority, scheduled_at, reason_for_visit')
-          .eq('organization_id', profile.organization_id)
-          .gte('scheduled_at', start.toISOString())
-          .lt('scheduled_at', end.toISOString())
-          .order('scheduled_at', { ascending: true }),
-        supabase.from('payments').select('amount, status, created_at').eq('organization_id', profile.organization_id),
-      ])
-
-      const firstError = profilesResult.error ?? appointmentsResult.error ?? paymentsResult.error
-      if (firstError) {
-        toast({ title: 'Admin dashboard unavailable', description: firstError.message, variant: 'destructive' })
-      } else {
-        const profiles = (profilesResult.data ?? []) as Profile[]
-        setStaff(profiles.filter((item) => item.role !== 'patient'))
-        setPatients(profiles.filter((item) => item.role === 'patient'))
-        setAppointments((appointmentsResult.data ?? []) as Appointment[])
-        setPayments((paymentsResult.data ?? []) as Payment[])
+      
+      // Timeout promise
+      const timeoutPromise = new Promise((_, reject) => 
+        setTimeout(() => reject(new Error('Request timeout')), 10000)
+      )
+      
+      try {
+        // Load profiles with timeout
+        try {
+          setLoadingStates(prev => ({ ...prev, profiles: true }))
+          const profilesPromise = supabase
+            .from('profiles')
+            .select('id, role, first_name, last_name, is_verified')
+            .eq('organization_id', profile.organization_id)
+          
+          const profilesResult = await Promise.race([profilesPromise, timeoutPromise]) as any
+          if (profilesResult.error) throw profilesResult.error
+          
+          const profiles = (profilesResult.data ?? []) as Profile[]
+          setStaff(profiles.filter((item) => item.role !== 'patient'))
+          setPatients(profiles.filter((item) => item.role === 'patient'))
+        } catch (err) {
+          console.error('Failed to load profiles:', err)
+          toast({ title: 'Warning', description: 'Could not load staff/patients', variant: 'destructive' })
+        } finally {
+          setLoadingStates(prev => ({ ...prev, profiles: false }))
+        }
+        
+        // Load appointments with timeout
+        try {
+          setLoadingStates(prev => ({ ...prev, appointments: true }))
+          const appointmentsPromise = supabase
+            .from('appointments')
+            .select('id, status, priority, scheduled_at, reason_for_visit')
+            .eq('organization_id', profile.organization_id)
+            .gte('scheduled_at', start.toISOString())
+            .lt('scheduled_at', end.toISOString())
+            .order('scheduled_at', { ascending: true })
+          
+          const appointmentsResult = await Promise.race([appointmentsPromise, timeoutPromise]) as any
+          if (appointmentsResult.error) throw appointmentsResult.error
+          setAppointments((appointmentsResult.data ?? []) as Appointment[])
+        } catch (err) {
+          console.error('Failed to load appointments:', err)
+          toast({ title: 'Warning', description: 'Could not load appointments', variant: 'destructive' })
+        } finally {
+          setLoadingStates(prev => ({ ...prev, appointments: false }))
+        }
+        
+        // Load payments with timeout
+        try {
+          setLoadingStates(prev => ({ ...prev, payments: true }))
+          const paymentsPromise = supabase
+            .from('payments')
+            .select('amount, status, created_at')
+            .eq('organization_id', profile.organization_id)
+          
+          const paymentsResult = await Promise.race([paymentsPromise, timeoutPromise]) as any
+          if (paymentsResult.error) throw paymentsResult.error
+          setPayments((paymentsResult.data ?? []) as Payment[])
+        } catch (err) {
+          console.error('Failed to load payments:', err)
+          toast({ title: 'Warning', description: 'Could not load payments', variant: 'destructive' })
+        } finally {
+          setLoadingStates(prev => ({ ...prev, payments: false }))
+        }
+        
+      } catch (err) {
+        console.error('Dashboard loading error:', err)
+        toast({ title: 'Admin dashboard unavailable', description: 'Some data could not be loaded', variant: 'destructive' })
+      } finally {
+        setLoading(false)
       }
-      setLoading(false)
     }
     loadDashboard()
   }, [profile?.organization_id, supabase])
@@ -67,7 +130,10 @@ export default function AdminDashboard() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <h1 className="text-3xl font-bold">Admin Dashboard</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Welcome to your administrative dashboard</p>
+        </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => router.push('/analytics')}>Analytics</Button>
           <Button onClick={() => router.push('/staff')}>Manage Staff</Button>
@@ -75,10 +141,27 @@ export default function AdminDashboard() {
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
-        <StatCard title="Total Patients" icon={<Users className="h-4 w-4 text-muted-foreground" />} value={patients.length} />
-        <StatCard title="Active Staff" icon={<Activity className="h-4 w-4 text-muted-foreground" />} value={staff.length} />
-        <StatCard title="Today's Appointments" icon={<Calendar className="h-4 w-4 text-muted-foreground" />} value={appointments.length} note={`${completed} completed`} />
-        <StatCard title="Recorded Revenue" icon={<DollarSign className="h-4 w-4 text-muted-foreground" />} value={`$${monthlyRevenue.toFixed(2)}`} />
+        <StatCard 
+          title="Total Patients" 
+          icon={<Users className="h-4 w-4 text-muted-foreground" />} 
+          value={loadingStates.profiles ? <Loader2 className="h-4 w-4 animate-spin" /> : patients.length} 
+        />
+        <StatCard 
+          title="Active Staff" 
+          icon={<Activity className="h-4 w-4 text-muted-foreground" />} 
+          value={loadingStates.profiles ? <Loader2 className="h-4 w-4 animate-spin" /> : staff.length} 
+        />
+        <StatCard 
+          title="Today's Appointments" 
+          icon={<Calendar className="h-4 w-4 text-muted-foreground" />} 
+          value={loadingStates.appointments ? <Loader2 className="h-4 w-4 animate-spin" /> : appointments.length} 
+          note={!loadingStates.appointments && `${completed} completed`} 
+        />
+        <StatCard 
+          title="Recorded Revenue" 
+          icon={<DollarSign className="h-4 w-4 text-muted-foreground" />} 
+          value={loadingStates.payments ? <Loader2 className="h-4 w-4 animate-spin" /> : `$${monthlyRevenue.toFixed(2)}`} 
+        />
       </div>
 
       <Card>
@@ -192,7 +275,7 @@ export default function AdminDashboard() {
   )
 }
 
-function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: string | number; note?: string }) {
+function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: ReactNode; note?: ReactNode }) {
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">

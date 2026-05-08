@@ -12,7 +12,8 @@ import { useRouter } from 'next/navigation'
 import { toast } from '@/hooks/use-toast'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
-import { Search, User, Plus, Phone, Mail, Stethoscope, Shield, FlaskConical, Activity } from 'lucide-react'
+import { Search, User, Plus, Phone, Mail, Stethoscope, Shield, FlaskConical, Activity, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ErrorFallback } from '@/components/error-fallback'
 
@@ -22,7 +23,9 @@ export default function StaffPage() {
   const { profile } = useAuth()
   const [searchTerm, setSearchTerm] = useState('')
   const [staff, setStaff] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    staff: false
+  })
   const [error, setError] = useState<Error | null>(null)
   const [open, setOpen] = useState(false)
   const [form, setForm] = useState({
@@ -31,31 +34,42 @@ export default function StaffPage() {
     email: '',
     phone: '',
     password: '',
-    role: 'doctor',
+    role: 'doctor'
   })
 
   const loadStaff = async () => {
-    setLoading(true)
-    let query = supabase
-      .from('profiles')
-      .select('*, doctors(*)')
-      .neq('role', 'patient')
-      .order('last_name')
+    setLoadingStates({ ...loadingStates, staff: true })
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      let query = supabase
+        .from('profiles')
+        .select('*, doctors(*)')
+        .neq('role', 'patient')
+        .order('last_name')
 
-    if (profile?.organization_id && profile.role !== 'superadmin') {
-      query = query.eq('organization_id', profile.organization_id)
-    }
+      if (profile?.organization_id && profile.role !== 'superadmin') {
+        query = query.eq('organization_id', profile.organization_id)
+      }
 
-    const { data, error } = await query
+      const result = await Promise.race([query, timeoutPromise]) as any
+      if (result.error) throw result.error
 
-    if (error) {
-      toast({ title: 'Could not load staff', description: error.message, variant: 'destructive' })
-      setError(error as any)
-    } else {
-      setStaff(data || [])
+      setStaff(result.data || [])
       setError(null)
+    } catch (err) {
+      console.error('Failed to load staff:', err)
+      if (!(err as Error).message.includes('timeout')) {
+        toast({ title: 'Could not load staff', description: (err as Error).message, variant: 'destructive' })
+      }
+      setError(err as Error)
+    } finally {
+      setLoadingStates({ ...loadingStates, staff: false })
     }
-    setLoading(false)
   }
 
   useEffect(() => {
@@ -158,7 +172,10 @@ export default function StaffPage() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Staff Management</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Staff Management - {staff.length} team members</p>
+        </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />Add Staff Member</Button></DialogTrigger>
           <DialogContent className="max-w-md">
@@ -196,7 +213,7 @@ export default function StaffPage() {
 
       {error ? (
         <ErrorFallback reset={loadStaff} title="Staff Data Error" description={error.message} />
-      ) : loading ? (
+      ) : loadingStates.staff ? (
         <div className="py-12 text-center text-muted-foreground">Loading staff...</div>
       ) : (
         renderStaff(filteredStaff)

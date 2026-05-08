@@ -26,6 +26,18 @@ export const createClient = (cookieStore: Awaited<ReturnType<typeof cookies>>) =
           }
         },
       },
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false
+      },
+      db: {
+        schema: 'public'
+      },
+      global: {
+        headers: {
+          'x-application-name': 'careconnect-server'
+        }
+      }
     },
   ) as any;
 };

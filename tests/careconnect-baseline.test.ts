@@ -41,7 +41,7 @@ describe('CareConnect production baseline', () => {
       'lab_orders',
       'audit_logs',
     ]) {
-      expect(sql).toContain(`create table public.${table}`)
+      expect(sql).toContain(`create table if not exists public.${table}`)
       expect(sql).toContain(`alter table public.${table} enable row level security`)
     }
 

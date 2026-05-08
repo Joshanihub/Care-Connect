@@ -12,7 +12,7 @@ import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
-import { Calendar, Clock, MapPin, Plus, Search, User, Video, XCircle } from 'lucide-react'
+import { Calendar, Clock, MapPin, Plus, Search, User, Video, XCircle, Loader2 } from 'lucide-react'
 import { ErrorFallback } from '@/components/error-fallback'
 
 type Appointment = any
@@ -30,6 +30,11 @@ export default function AppointmentsPage() {
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<Error | null>(null)
+  const [loadingStates, setLoadingStates] = useState({
+    appointments: false,
+    patients: false,
+    doctors: false
+  })
   const [form, setForm] = useState({
     patient_id: '',
     doctor_id: '',
@@ -50,7 +55,14 @@ export default function AppointmentsPage() {
   const loadData = async () => {
     if (!user) return
     setLoading(true)
-
+    
+    // Set loading states
+    setLoadingStates({
+      appointments: true,
+      patients: true,
+      doctors: true
+    })
+    
     let query = supabase.from('appointments').select('*').order('scheduled_at', { ascending: true })
     if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
     if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
@@ -58,22 +70,71 @@ export default function AppointmentsPage() {
       query = query.eq('organization_id', profile.organization_id)
     }
 
-    const [{ data: appointmentRows, error }, { data: patientRows }, { data: doctorRows }] = await Promise.all([
-      query,
-      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'patient').order('last_name'),
-      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'doctor').order('last_name'),
-    ])
-
-    if (error) {
-      toast({ title: 'Could not load appointments', description: error.message, variant: 'destructive' })
-      setError(error as any)
-    } else {
-      setAppointments(appointmentRows || [])
-      setPatients(patientRows || [])
-      setDoctors(doctorRows || [])
+    // Timeout promise - increased for better reliability
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database connection timeout')), 45000)
+    )
+    
+    try {
+      // Load appointments with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, appointments: true }))
+        const appointmentsResult = await Promise.race([query, timeoutPromise]) as any
+        if (appointmentsResult.error) throw appointmentsResult.error
+        setAppointments(appointmentsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load appointments:', err)
+        toast({ title: 'Warning', description: 'Could not load appointments', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, appointments: false }))
+      }
+      
+      // Load patients with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, patients: true }))
+        const patientsPromise = supabase
+          .from('profiles')
+          .select('id, first_name, last_name, role')
+          .eq('role', 'patient')
+          .order('last_name')
+        
+        const patientResult = await Promise.race([patientsPromise, timeoutPromise]) as any
+        if (patientResult.error) throw patientResult.error
+        setPatients(patientResult.data || [])
+      } catch (err) {
+        console.error('Failed to load patients:', err)
+        toast({ title: 'Warning', description: 'Could not load patients', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, patients: false }))
+      }
+      
+      // Load doctors with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, doctors: true }))
+        const doctorsPromise = supabase
+          .from('profiles')
+          .select('id, first_name, last_name, role')
+          .eq('role', 'doctor')
+          .order('last_name')
+        
+        const doctorResult = await Promise.race([doctorsPromise, timeoutPromise]) as any
+        if (doctorResult.error) throw doctorResult.error
+        setDoctors(doctorResult.data || [])
+      } catch (err) {
+        console.error('Failed to load doctors:', err)
+        toast({ title: 'Warning', description: 'Could not load doctors', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, doctors: false }))
+      }
+      
       setError(null)
+    } catch (err) {
+      console.error('Load data error:', err)
+      toast({ title: 'Could not load appointments', description: 'Some data could not be loaded', variant: 'destructive' })
+      setError(err as any)
+    } finally {
+      setLoading(false)
     }
-    setLoading(false)
   }
 
   useEffect(() => {

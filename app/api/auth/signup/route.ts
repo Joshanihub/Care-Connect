@@ -22,17 +22,6 @@ export async function POST(request: Request) {
       process.env.SUPABASE_SERVICE_ROLE_KEY!
     )
 
-    // Check if user already exists in profiles
-    const { data: existingProfile } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('email', validatedData.email)
-      .single()
-
-    if (existingProfile) {
-      return NextResponse.json({ error: 'User with this email already exists' }, { status: 400 })
-    }
-
     // Create auth user via admin API to bypass public signup restrictions
     const { data: authData, error: authError } = await supabase.auth.admin.createUser({
       email: validatedData.email,

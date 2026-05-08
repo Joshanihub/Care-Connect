@@ -7,26 +7,79 @@ import { Badge } from '@/components/ui/badge'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
 import { toast } from '@/hooks/use-toast'
-import { AlertTriangle, CheckCircle, Clock, FileText, FlaskConical, Microscope } from 'lucide-react'
+import { AlertTriangle, CheckCircle, Clock, FileText, FlaskConical, Microscope, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 
 export default function LabTechnicianDashboard() {
   const supabase = createClient()
   const { profile } = useAuth()
   const [orders, setOrders] = useState<any[]>([])
   const [patients, setPatients] = useState<any[]>([])
+  const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    orders: false,
+    patients: false
+  })
 
   const names = useMemo(() => new Map(patients.map((patient) => [patient.id, `${patient.first_name} ${patient.last_name}`])), [patients])
 
   const loadData = async () => {
-    let query = supabase.from('lab_orders').select('*').order('ordered_at', { ascending: false }).limit(50)
-    if (profile?.organization_id) query = query.eq('organization_id', profile.organization_id)
-    const [{ data: rows, error }, { data: patientRows }] = await Promise.all([
-      query,
-      supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
-    ])
-    if (error) toast({ title: 'Could not load lab orders', description: error.message, variant: 'destructive' })
-    setOrders(rows || [])
-    setPatients(patientRows || [])
+    if (!profile?.organization_id) return
+    setLoading(true)
+    
+    // Set loading states
+    setLoadingStates({
+      orders: true,
+      patients: true
+    })
+    
+    // Timeout promise
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Database request timeout')), 30000)
+    )
+    
+    try {
+      // Load orders with timeout
+      try {
+        let query = supabase.from('lab_orders').select('*').order('ordered_at', { ascending: false }).limit(50)
+        if (profile.organization_id) query = query.eq('organization_id', profile.organization_id)
+        
+        const ordersResult = await Promise.race([query, timeoutPromise]) as any
+        if (ordersResult.error) throw ordersResult.error
+        setOrders(ordersResult.data || [])
+      } catch (err) {
+        console.error('Failed to load lab orders:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load lab orders', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, orders: false }))
+      }
+      
+      // Load patients with timeout
+      try {
+        const patientsResult = await Promise.race([
+          supabase.from('profiles').select('id, first_name, last_name').eq('role', 'patient'),
+          timeoutPromise
+        ]) as any
+        
+        if (patientsResult.error) throw patientsResult.error
+        setPatients(patientsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load patients:', err)
+        if (!(err as Error).message.includes('timeout')) {
+          toast({ title: 'Warning', description: 'Could not load patient data', variant: 'destructive' })
+        }
+      } finally {
+        setLoadingStates(prev => ({ ...prev, patients: false }))
+      }
+      
+    } catch (err) {
+      console.error('Lab technician dashboard loading error:', err)
+      toast({ title: 'Connection error', description: 'Failed to sync your lab data.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -52,7 +105,10 @@ export default function LabTechnicianDashboard() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Lab Technician Dashboard</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Lab Technician Dashboard - {pending.length} pending tests</p>
+        </div>
         <Button variant="outline" onClick={loadData}>Refresh Queue</Button>
       </div>
 

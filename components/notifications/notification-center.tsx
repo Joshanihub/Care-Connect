@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
@@ -14,6 +14,7 @@ type Notification = Database['public']['Tables']['notifications']['Row']
 export function NotificationCenter() {
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useRealtimeNotifications()
   const [isOpen, setIsOpen] = useState(false)
+  const dropdownRef = useRef<HTMLDivElement>(null)
 
   const getNotificationIcon = (type: string) => {
     switch (type) {
@@ -45,12 +46,29 @@ export function NotificationCenter() {
     }
   }
 
+  // Close dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) {
+        setIsOpen(false)
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside)
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside)
+    }
+  }, [])
+
   return (
-    <div className="relative">
+    <div className="relative" ref={dropdownRef}>
       <Button
         variant="ghost"
         size="sm"
-        onClick={() => setIsOpen(!isOpen)}
+        onClick={() => {
+          console.log('Notification icon clicked, current state:', isOpen)
+          setIsOpen(!isOpen)
+        }}
         className="relative"
       >
         {unreadCount > 0 ? (

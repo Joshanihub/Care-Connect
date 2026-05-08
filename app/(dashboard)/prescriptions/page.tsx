@@ -11,7 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
-import { Calendar, Pill, Plus, QrCode, Search, User } from 'lucide-react'
+import { Calendar, Pill, Plus, QrCode, Search, User, Loader2 } from 'lucide-react'
+import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 
 export default function PrescriptionsPage() {
   const supabase = createClient()
@@ -22,6 +23,11 @@ export default function PrescriptionsPage() {
   const [doctors, setDoctors] = useState<any[]>([])
   const [open, setOpen] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [loadingStates, setLoadingStates] = useState({
+    prescriptions: false,
+    patients: false,
+    doctors: false
+  })
   const [form, setForm] = useState({
     patient_id: '',
     doctor_id: '',
@@ -43,22 +49,79 @@ export default function PrescriptionsPage() {
   const loadData = async () => {
     if (!user) return
     setLoading(true)
+    
+    setLoadingStates({
+      prescriptions: true,
+      patients: true,
+      doctors: true
+    })
+    
     let query = supabase.from('prescriptions').select('*').order('created_at', { ascending: false })
     if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
     if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
     if (profile?.organization_id && ['admin', 'pharmacist'].includes(profile.role)) query = query.eq('organization_id', profile.organization_id)
 
-    const [{ data: rows, error }, { data: patientRows }, { data: doctorRows }] = await Promise.all([
-      query,
-      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'patient').order('last_name'),
-      supabase.from('profiles').select('id, first_name, last_name, role').eq('role', 'doctor').order('last_name'),
-    ])
-
-    if (error) toast({ title: 'Could not load prescriptions', description: error.message, variant: 'destructive' })
-    setPrescriptions(rows || [])
-    setPatients(patientRows || [])
-    setDoctors(doctorRows || [])
-    setLoading(false)
+    const timeoutPromise = new Promise((_, reject) => 
+      setTimeout(() => reject(new Error('Request timeout')), 10000)
+    )
+    
+    try {
+      // Load prescriptions with timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, prescriptions: true }))
+        const prescriptionsResult = await Promise.race([query, timeoutPromise]) as any
+        if (prescriptionsResult.error) throw prescriptionsResult.error
+        setPrescriptions(prescriptionsResult.data || [])
+      } catch (err) {
+        console.error('Failed to load prescriptions:', err)
+        toast({ title: 'Warning', description: 'Could not load prescriptions', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, prescriptions: false }))
+      }
+      
+      // Load patients and doctors in parallel with individual timeout
+      try {
+        setLoadingStates(prev => ({ ...prev, patients: true }))
+        const patientsPromise = supabase
+          .from('profiles')
+          .select('id, first_name, last_name, role')
+          .eq('role', 'patient')
+          .order('last_name')
+        
+        const patientResult = await Promise.race([patientsPromise, timeoutPromise]) as any
+        if (patientResult.error) throw patientResult.error
+        setPatients(patientResult.data || [])
+      } catch (err) {
+        console.error('Failed to load patients:', err)
+        toast({ title: 'Warning', description: 'Could not load patients', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, patients: false }))
+      }
+      
+      try {
+        setLoadingStates(prev => ({ ...prev, doctors: true }))
+        const doctorsPromise = supabase
+          .from('profiles')
+          .select('id, first_name, last_name, role')
+          .eq('role', 'doctor')
+          .order('last_name')
+        
+        const doctorResult = await Promise.race([doctorsPromise, timeoutPromise]) as any
+        if (doctorResult.error) throw doctorResult.error
+        setDoctors(doctorResult.data || [])
+      } catch (err) {
+        console.error('Failed to load doctors:', err)
+        toast({ title: 'Warning', description: 'Could not load doctors', variant: 'destructive' })
+      } finally {
+        setLoadingStates(prev => ({ ...prev, doctors: false }))
+      }
+      
+    } catch (err) {
+      console.error('Load data error:', err)
+      toast({ title: 'Could not load prescriptions', description: 'Some data could not be loaded', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
   }
 
   useEffect(() => {
@@ -123,7 +186,10 @@ export default function PrescriptionsPage() {
   return (
     <div className="space-y-6 p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <h1 className="text-3xl font-bold">Prescriptions</h1>
+        <div>
+          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+          <p className="text-sm text-muted-foreground">Prescriptions - {prescriptions.length} total prescriptions</p>
+        </div>
         <Dialog open={open} onOpenChange={setOpen}>
           <DialogTrigger asChild><Button><Plus className="mr-2 h-4 w-4" />New Prescription</Button></DialogTrigger>
           <DialogContent className="max-w-lg">

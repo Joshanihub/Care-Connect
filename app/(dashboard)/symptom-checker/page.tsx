@@ -1,13 +1,22 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useRouter } from 'next/navigation'
-import { Brain, Activity, AlertTriangle, Stethoscope, ChevronRight, RotateCcw } from 'lucide-react'
+import { Brain, Activity, AlertTriangle, Stethoscope, ChevronRight, RotateCcw, Loader2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { toast } from '@/hooks/use-toast'
+
+interface Symptom {
+  id: string
+  name: string
+  category: string
+  is_active: boolean
+}
 
 export default function SymptomCheckerPage() {
   const router = useRouter()
@@ -15,12 +24,40 @@ export default function SymptomCheckerPage() {
   const [symptoms, setSymptoms] = useState<string[]>([])
   const [severity, setSeverity] = useState('')
   const [duration, setDuration] = useState('')
+  const [availableSymptoms, setAvailableSymptoms] = useState<Symptom[]>([])
+  const [loading, setLoading] = useState(true)
+  const supabase = createClient()
 
-  const commonSymptoms = [
-    'Fever', 'Headache', 'Cough', 'Fatigue', 'Chest Pain', 
-    'Shortness of Breath', 'Nausea', 'Dizziness', 'Muscle Pain', 
-    'Sore Throat', 'Runny Nose', 'Stomach Pain', 'Back Pain', 'Rash'
-  ]
+  useEffect(() => {
+    const loadSymptoms = async () => {
+      try {
+        setLoading(true)
+        const { data, error } = await supabase
+          .from('symptoms')
+          .select('*')
+          .eq('is_active', true)
+          .order('name')
+
+        if (error) throw error
+        
+        setAvailableSymptoms(data || [])
+      } catch (error) {
+        console.error('Failed to load symptoms:', error)
+        toast({ 
+          title: 'Symptom checker unavailable', 
+          description: 'Could not load symptom database',
+          variant: 'destructive' 
+        })
+        
+        // Fallback to empty state
+        setAvailableSymptoms([])
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadSymptoms()
+  }, [supabase])
 
   const toggleSymptom = (symptom: string) => {
     setSymptoms(prev => 
@@ -58,22 +95,41 @@ export default function SymptomCheckerPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-sm text-muted-foreground">Select all symptoms that apply:</p>
-            <div className="flex flex-wrap gap-2">
-              {commonSymptoms.map((symptom) => (
-                <button
-                  key={symptom}
-                  onClick={() => toggleSymptom(symptom)}
-                  className={`px-4 py-2 rounded-full border transition-colors ${
-                    symptoms.includes(symptom)
-                      ? 'bg-blue-600 text-white border-blue-600'
-                      : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
-                  }`}
-                >
-                  {symptom}
-                </button>
-              ))}
-            </div>
+            {loading ? (
+              <div className="space-y-4">
+                <div className="h-4 w-48 bg-muted rounded animate-pulse"></div>
+                <div className="flex flex-wrap gap-2">
+                  {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
+                    <div key={i} className="h-8 w-24 bg-muted rounded-full animate-pulse"></div>
+                  ))}
+                </div>
+              </div>
+            ) : availableSymptoms.length === 0 ? (
+              <div className="text-center py-8">
+                <Brain className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+                <p className="text-sm text-muted-foreground">No symptoms available</p>
+                <p className="text-xs text-muted-foreground mt-1">Symptom database will be populated by administrators</p>
+              </div>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">Select all symptoms that apply:</p>
+                <div className="flex flex-wrap gap-2">
+                  {availableSymptoms.map((symptom) => (
+                    <button
+                      key={symptom.id}
+                      onClick={() => toggleSymptom(symptom.name)}
+                      className={`px-4 py-2 rounded-full border transition-colors ${
+                        symptoms.includes(symptom.name)
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-gray-700 border-gray-300 hover:bg-gray-50'
+                      }`}
+                    >
+                      {symptom.name}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="space-y-2">
               <Label>Other Symptoms (optional)</Label>
               <Input placeholder="Describe any other symptoms..." />

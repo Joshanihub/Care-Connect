@@ -1,42 +1,59 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion'
 import { toast } from '@/hooks/use-toast'
-import { Search, Book, Phone, Mail, MessageSquare, Video, FileText, LifeBuoy, ExternalLink } from 'lucide-react'
+import { Search, Book, Phone, Mail, MessageSquare, Video, FileText, LifeBuoy, ExternalLink, Loader2 } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+
+interface FAQ {
+  id: string
+  question: string
+  answer: string
+  category: string
+  is_published: boolean
+  created_at: string
+}
 
 export default function HelpPage() {
   const [searchTerm, setSearchTerm] = useState('')
+  const [faqs, setFaqs] = useState<FAQ[]>([])
+  const [loading, setLoading] = useState(true)
+  const supabase = createClient()
 
-  const faqs = [
-    {
-      question: 'How do I book an appointment?',
-      answer: 'You can book an appointment by navigating to the Appointments section and clicking "Book Appointment". Select your preferred doctor, date, and time slot. You\'ll receive a confirmation email once your appointment is scheduled.'
-    },
-    {
-      question: 'How do I access my medical records?',
-      answer: 'Your medical records are available in the Medical Records section. You can view all your visit history, lab results, prescriptions, and imaging reports. You can also download or print your records for personal use.'
-    },
-    {
-      question: 'How do video consultations work?',
-      answer: 'Video consultations allow you to meet with your doctor remotely. When it\'s time for your appointment, click "Join Video Call" in the Telemedicine section. Ensure you have a stable internet connection and a working camera/microphone.'
-    },
-    {
-      question: 'How do I refill my prescription?',
-      answer: 'Go to the Prescriptions section and find the medication you need refilled. Click "Request Refill" and your pharmacist will process the request. You\'ll be notified when it\'s ready for pickup.'
-    },
-    {
-      question: 'What should I do if I forget my password?',
-      answer: 'Click "Forgot Password" on the login page. Enter your email address and we\'ll send you a password reset link. Follow the instructions in the email to create a new password.'
-    },
-    {
-      question: 'How do I update my personal information?',
-      answer: 'Navigate to Profile Settings where you can update your contact information, address, and other personal details. Remember to save your changes before leaving the page.'
+  useEffect(() => {
+    const loadFAQs = async () => {
+      try {
+        setLoading(true)
+        const { data, error } = await supabase
+          .from('help_faqs')
+          .select('*')
+          .eq('is_published', true)
+          .order('created_at', { ascending: false })
+
+        if (error) throw error
+        
+        setFaqs(data || [])
+      } catch (error) {
+        console.error('Failed to load FAQs:', error)
+        toast({ 
+          title: 'Help content unavailable', 
+          description: 'Could not load help articles',
+          variant: 'destructive' 
+        })
+        
+        // Fallback to empty state
+        setFaqs([])
+      } finally {
+        setLoading(false)
+      }
     }
-  ]
+
+    loadFAQs()
+  }, [supabase])
 
   const filteredFaqs = faqs.filter(faq => 
     faq.question.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -94,14 +111,32 @@ export default function HelpPage() {
           <CardTitle>Frequently Asked Questions</CardTitle>
         </CardHeader>
         <CardContent>
-          <Accordion type="single" collapsible className="w-full">
-            {filteredFaqs.map((faq, index) => (
-              <AccordionItem key={index} value={`item-${index}`}>
-                <AccordionTrigger>{faq.question}</AccordionTrigger>
+          {loading ? (
+            <div className="space-y-4">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="space-y-2">
+                  <div className="h-4 w-3/4 bg-muted rounded animate-pulse"></div>
+                  <div className="h-3 w-full bg-muted rounded animate-pulse"></div>
+                  <div className="h-3 w-2/3 bg-muted rounded animate-pulse"></div>
+                </div>
+              ))}
+            </div>
+          ) : faqs.length === 0 ? (
+            <div className="text-center py-8">
+              <LifeBuoy className="h-12 w-12 text-muted-foreground mx-auto mb-4" />
+              <p className="text-sm text-muted-foreground">No help articles available</p>
+              <p className="text-xs text-muted-foreground mt-1">Help content will be added by administrators</p>
+            </div>
+          ) : (
+            <Accordion type="single" collapsible className="w-full">
+              {filteredFaqs.map((faq) => (
+                <AccordionItem key={faq.id} value={`item-${faq.id}`}>
+                  <AccordionTrigger>{faq.question}</AccordionTrigger>
                 <AccordionContent>{faq.answer}</AccordionContent>
               </AccordionItem>
             ))}
-          </Accordion>
+            </Accordion>
+          )}
         </CardContent>
       </Card>
 

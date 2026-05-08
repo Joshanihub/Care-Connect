@@ -5,38 +5,14 @@
   "framework": "nextjs",
   "outputDirectory": ".next",
   "regions": ["iad1"],
-  "env": {
-    "NEXT_PUBLIC_SUPABASE_URL": "@supabase_url",
-    "NEXT_PUBLIC_SUPABASE_ANON_KEY": "@supabase_anon_key",
-    "SUPABASE_SERVICE_ROLE_KEY": "@supabase_service_role_key",
-    "ANTHROPIC_API_KEY": "@anthropic_api_key",
-    "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "@stripe_publishable_key",
-    "STRIPE_SECRET_KEY": "@stripe_secret_key",
-    "NEXT_PUBLIC_STRIPE_WEBHOOK_SECRET": "@stripe_webhook_secret",
-    "DAILY_API_KEY": "@daily_api_key",
-    "TWILIO_ACCOUNT_SID": "@twilio_account_sid",
-    "TWILIO_AUTH_TOKEN": "@twilio_auth_token",
-    "TWILIO_PHONE_NUMBER": "@twilio_phone_number",
-    "RESEND_API_KEY": "@resend_api_key",
-    "MAPBOX_ACCESS_TOKEN": "@mapbox_access_token",
-    "POSTHOG_API_KEY": "@posthog_api_key",
-    "SENTRY_DSN": "@sentry_dsn",
-    "NEXT_PUBLIC_APP_URL": "@app_url"
-  },
-  "build": {
-    "env": {
-      "NEXT_PUBLIC_SUPABASE_URL": "@supabase_url",
-      "NEXT_PUBLIC_SUPABASE_ANON_KEY": "@supabase_anon_key",
-      "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY": "@stripe_publishable_key",
-      "NEXT_PUBLIC_STRIPE_WEBHOOK_SECRET": "@stripe_webhook_secret",
-      "NEXT_PUBLIC_APP_URL": "@app_url"
-    }
-  },
   "functions": {
     "app/api/stripe/webhook/route.ts": {
       "maxDuration": 30
     },
     "app/api/telemedicine/webhook/route.ts": {
+      "maxDuration": 30
+    },
+    "app/api/auth/*/route.ts": {
       "maxDuration": 30
     }
   },
@@ -46,7 +22,7 @@
       "headers": [
         {
           "key": "Access-Control-Allow-Origin",
-          "value": "$NEXT_PUBLIC_APP_URL"
+          "value": "*"
         },
         {
           "key": "Access-Control-Allow-Methods",
@@ -63,6 +39,35 @@
         {
           "key": "Access-Control-Max-Age",
           "value": "86400"
+        }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Frame-Options",
+          "value": "DENY"
+        },
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "origin-when-cross-origin"
+        },
+        {
+          "key": "X-XSS-Protection",
+          "value": "1; mode=block"
+        },
+        {
+          "key": "Strict-Transport-Security",
+          "value": "max-age=31536000; includeSubDomains; preload"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=()"
         }
       ]
     }

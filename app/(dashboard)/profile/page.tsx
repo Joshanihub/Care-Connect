@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -8,51 +8,132 @@ import { Label } from '@/components/ui/label'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { toast } from '@/hooks/use-toast'
-import { User, Mail, Phone, Building, Shield, Bell, Key, Camera } from 'lucide-react'
+import { useAuth } from '@/contexts/auth-context'
+import { createClient } from '@/lib/supabase/client'
+import { User, Mail, Phone, Building, Shield, Bell, Key, Camera, Loader2 } from 'lucide-react'
 
 export default function ProfilePage() {
+  const { user, profile } = useAuth()
+  const supabase = createClient()
   const [isEditing, setIsEditing] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [formData, setFormData] = useState({
+    first_name: '',
+    last_name: '',
+    email: '',
+    phone: '',
+    avatar_url: ''
+  })
+
+  useEffect(() => {
+    const loadProfile = async () => {
+      if (!profile) return
+      setLoading(true)
+      
+      try {
+        if (!user) return
+      
+      const { data, error } = await supabase
+        .from('profiles')
+        .select('first_name, last_name, email, phone, avatar_url')
+        .eq('id', user.id)
+        .single()
+
+        if (error) throw error
+        
+        if (data) {
+          setFormData({
+            first_name: data.first_name || '',
+            last_name: data.last_name || '',
+            email: data.email || '',
+            phone: data.phone || '',
+            avatar_url: data.avatar_url || ''
+          })
+        }
+      } catch (error) {
+        console.error('Failed to load profile:', error)
+        toast({ title: 'Error', description: 'Could not load profile data', variant: 'destructive' })
+      } finally {
+        setLoading(false)
+      }
+    }
+
+    loadProfile()
+  }, [profile, user?.id, supabase])
+
+  const saveProfile = async () => {
+    if (!user) return
+    
+    try {
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          first_name: formData.first_name,
+          last_name: formData.last_name,
+          phone: formData.phone,
+          avatar_url: formData.avatar_url
+        })
+        .eq('id', user!.id)
+
+      if (error) throw error
+      
+      toast({ title: 'Success', description: 'Profile updated successfully' })
+      setIsEditing(false)
+    } catch (error) {
+      console.error('Failed to save profile:', error)
+      toast({ title: 'Error', description: 'Could not save profile', variant: 'destructive' })
+    }
+  }
 
   return (
     <div className="p-6 space-y-6">
       <div className="flex justify-between items-center">
         <h1 className="text-3xl font-bold">Profile Settings</h1>
-        <Button onClick={() => setIsEditing(!isEditing)}>
+        <Button onClick={() => isEditing ? saveProfile() : setIsEditing(!isEditing)} disabled={loading}>
           {isEditing ? 'Save Changes' : 'Edit Profile'}
         </Button>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Profile Overview */}
-        <Card className="lg:col-span-1">
-          <CardContent className="p-6 text-center">
-            <div className="relative inline-block">
-              <Avatar className="h-24 w-24 mx-auto mb-4">
-                <AvatarImage src="/avatar.png" />
-                <AvatarFallback className="text-2xl bg-blue-100 text-blue-600">JD</AvatarFallback>
-              </Avatar>
-              <Button size="sm" variant="outline" className="absolute bottom-0 right-0 rounded-full" onClick={() => toast({ title: 'Upload Photo', description: 'Photo upload dialog opened.' })}>
-                <Camera className="h-4 w-4" />
-              </Button>
-            </div>
-            <h2 className="text-xl font-semibold">John Doe</h2>
-            <p className="text-muted-foreground">Patient</p>
-            <div className="mt-4 space-y-2 text-left">
-              <div className="flex items-center space-x-2 text-sm">
-                <Mail className="h-4 w-4 text-muted-foreground" />
-                <span>john.doe@email.com</span>
+      {loading ? (
+        <div className="flex items-center justify-center p-8">
+          <Loader2 className="h-8 w-8 animate-spin" />
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Profile Overview */}
+          <Card className="lg:col-span-1">
+            <CardContent className="p-6 text-center">
+              <div className="relative inline-block">
+                <Avatar className="h-24 w-24 mx-auto mb-4">
+                  <AvatarImage src={formData.avatar_url} />
+                  <AvatarFallback className="text-2xl bg-blue-100 text-blue-600">
+                    {formData.first_name?.[0]}{formData.last_name?.[0]}
+                  </AvatarFallback>
+                </Avatar>
+                <Button size="sm" variant="outline" className="absolute bottom-0 right-0 rounded-full" onClick={() => toast({ title: 'Upload Photo', description: 'Photo upload dialog opened.' })}>
+                  <Camera className="h-4 w-4" />
+                </Button>
               </div>
-              <div className="flex items-center space-x-2 text-sm">
-                <Phone className="h-4 w-4 text-muted-foreground" />
-                <span>+1 (555) 123-4567</span>
+              <h2 className="text-xl font-semibold">
+                {formData.first_name} {formData.last_name}
+              </h2>
+              <p className="text-muted-foreground capitalize">{profile?.role || 'User'}</p>
+              <div className="mt-4 space-y-2 text-left">
+                <div className="flex items-center space-x-2 text-sm">
+                  <Mail className="h-4 w-4 text-muted-foreground" />
+                  <span>{formData.email || 'No email'}</span>
+                </div>
+                <div className="flex items-center space-x-2 text-sm">
+                  <Phone className="h-4 w-4 text-muted-foreground" />
+                  <span>{formData.phone || 'No phone'}</span>
+                </div>
+                <div className="flex items-center space-x-2 text-sm">
+                  <Building className="h-4 w-4 text-muted-foreground" />
+                  <span>{profile?.organizations?.name || 'Individual Practice'}</span>
+                </div>
               </div>
-              <div className="flex items-center space-x-2 text-sm">
-                <Building className="h-4 w-4 text-muted-foreground" />
-                <span>City Health Clinic</span>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+            </CardContent>
+          </Card>
 
         {/* Settings Tabs */}
         <Card className="lg:col-span-2">
@@ -71,20 +152,32 @@ export default function ProfilePage() {
                 <div className="grid grid-cols-2 gap-4">
                   <div className="space-y-2">
                     <Label>First Name</Label>
-                    <Input defaultValue="John" disabled={!isEditing} />
+                    <Input 
+                      value={formData.first_name} 
+                      onChange={(e) => setFormData(prev => ({ ...prev, first_name: e.target.value }))}
+                      disabled={!isEditing} 
+                    />
                   </div>
                   <div className="space-y-2">
                     <Label>Last Name</Label>
-                    <Input defaultValue="Doe" disabled={!isEditing} />
+                    <Input 
+                      value={formData.last_name} 
+                      onChange={(e) => setFormData(prev => ({ ...prev, last_name: e.target.value }))}
+                      disabled={!isEditing} 
+                    />
                   </div>
                 </div>
                 <div className="space-y-2">
                   <Label>Email</Label>
-                  <Input defaultValue="john.doe@email.com" disabled={!isEditing} />
+                  <Input value={formData.email} disabled={!isEditing} />
                 </div>
                 <div className="space-y-2">
                   <Label>Phone</Label>
-                  <Input defaultValue="+1 (555) 123-4567" disabled={!isEditing} />
+                  <Input 
+                    value={formData.phone} 
+                    onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))}
+                    disabled={!isEditing} 
+                  />
                 </div>
                 <div className="space-y-2">
                   <Label>Date of Birth</Label>
@@ -166,6 +259,7 @@ export default function ProfilePage() {
           </CardContent>
         </Card>
       </div>
+      )}
     </div>
   )
 }
