@@ -12,6 +12,7 @@ import { toast } from '@/hooks/use-toast'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
 import { Calendar, CheckCircle, CreditCard, DollarSign, Plus, Receipt } from 'lucide-react'
+import { SubscriptionManager } from '@/components/subscriptions/subscription-manager'
 
 export default function BillingPage() {
   const supabase = createClient()
@@ -126,23 +127,38 @@ export default function BillingPage() {
         </Dialog>
       </div>
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Outstanding Balance</CardTitle><DollarSign className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.pending.toFixed(2)}</div></CardContent></Card>
-        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Total Paid</CardTitle><CheckCircle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.paid.toFixed(2)}</div></CardContent></Card>
-        <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Insurance Covered</CardTitle><CreditCard className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.insurance.toFixed(2)}</div></CardContent></Card>
-      </div>
+      <Tabs defaultValue="subscription" className="space-y-4">
+        <TabsList>
+          <TabsTrigger value="subscription">Subscription</TabsTrigger>
+          <TabsTrigger value="transactions">Transactions</TabsTrigger>
+        </TabsList>
+        
+        <TabsContent value="subscription">
+          <SubscriptionManager />
+        </TabsContent>
+        
+        <TabsContent value="transactions">
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Outstanding Balance</CardTitle><DollarSign className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.pending.toFixed(2)}</div></CardContent></Card>
+              <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Total Paid</CardTitle><CheckCircle className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.paid.toFixed(2)}</div></CardContent></Card>
+              <Card><CardHeader className="flex flex-row items-center justify-between pb-2"><CardTitle className="text-sm font-medium">Insurance Covered</CardTitle><CreditCard className="h-4 w-4 text-muted-foreground" /></CardHeader><CardContent><div className="text-2xl font-bold">${totals.insurance.toFixed(2)}</div></CardContent></Card>
+            </div>
 
-      <Card>
-        <CardHeader><CardTitle>Transaction History</CardTitle></CardHeader>
-        <CardContent>
-          <Tabs defaultValue="all" className="space-y-4">
-            <TabsList><TabsTrigger value="all">All</TabsTrigger><TabsTrigger value="paid">Paid</TabsTrigger><TabsTrigger value="pending">Pending</TabsTrigger></TabsList>
-            <TabsContent value="all">{loading ? 'Loading payments...' : renderPayments(payments)}</TabsContent>
-            <TabsContent value="paid">{renderPayments(payments.filter((payment) => ['paid', 'succeeded', 'completed'].includes(payment.status)))}</TabsContent>
-            <TabsContent value="pending">{renderPayments(payments.filter((payment) => payment.status === 'pending'))}</TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+            <Card>
+              <CardHeader><CardTitle>Transaction History</CardTitle></CardHeader>
+              <CardContent>
+                <Tabs defaultValue="all" className="space-y-4">
+                  <TabsList><TabsTrigger value="all">All</TabsTrigger><TabsTrigger value="paid">Paid</TabsTrigger><TabsTrigger value="pending">Pending</TabsTrigger></TabsList>
+                  <TabsContent value="all">{loading ? 'Loading payments...' : renderPayments(payments)}</TabsContent>
+                  <TabsContent value="paid">{renderPayments(payments.filter((payment) => ['paid', 'succeeded', 'completed'].includes(payment.status)))}</TabsContent>
+                  <TabsContent value="pending">{renderPayments(payments.filter((payment) => payment.status === 'pending'))}</TabsContent>
+                </Tabs>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

@@ -143,6 +143,25 @@
     @apply bg-background text-foreground selection:bg-primary/20 selection:text-primary;
     font-feature-settings: "ss01", "ss03", "cv01", "cv11";
   }
+  
+  /* Hide all scrollbars globally */
+  *::-webkit-scrollbar {
+    display: none;
+  }
+  
+  * {
+    scrollbar-width: none; /* Firefox */
+    -ms-overflow-style: none; /* Internet Explorer 10+ */
+  }
+  
+  /* Ensure scrolling still works */
+  html {
+    overflow-y: scroll;
+  }
+  
+  body {
+    overflow-y: scroll;
+  }
 }
 
 @layer utilities {

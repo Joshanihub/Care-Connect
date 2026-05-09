@@ -7,6 +7,7 @@ import { motion, AnimatePresence } from 'framer-motion'
 import { cn, getTimeBasedGreeting, getUserDisplayName, getUserInitials } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
+import { PatientGuard } from '@/components/auth/auth-guard'
 import { toast } from '@/hooks/use-toast'
 import { safeDbOperation, handleApiError } from '@/lib/utils/retry'
 import { Button } from '@/components/ui/button'
@@ -269,7 +270,8 @@ export default function PatientDashboard() {
   if (loading) return <OptimizedLoadingFallback loadingStates={loadingStates} />
 
   return (
-    <div className="space-y-8 p-6 lg:p-10 animate-in-slide">
+    <PatientGuard>
+      <div className="space-y-8 p-6 lg:p-10 animate-in-slide">
       {/* Welcome Header */}
       <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
@@ -505,6 +507,7 @@ export default function PatientDashboard() {
         </div>
       </div>
     </div>
+    </PatientGuard>
   )
 }
 

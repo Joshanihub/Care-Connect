@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { toast } from '@/hooks/use-toast'
 import { useAuth } from '@/contexts/auth-context'
+import PublicNavbar from '@/components/layout/public-navbar'
+import PublicFooter from '@/components/layout/public-footer'
 import { 
   Stethoscope, 
   Users, 
@@ -51,6 +53,10 @@ export default function LandingPage() {
     try {
       await signOut()
       toast({ title: 'Signed out', description: 'See you again soon!' })
+      // Add small delay to ensure session is cleared before redirect
+      setTimeout(() => {
+        router.push('/login')
+      }, 100)
     } catch (error) {
       toast({ title: 'Error', description: 'Failed to sign out', variant: 'destructive' })
     }
@@ -80,87 +86,7 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      {/* Navigation */}
-      <nav className="fixed top-0 z-50 w-full border-b bg-background/80 backdrop-blur-md">
-        <div className="container mx-auto flex h-16 items-center justify-between px-4">
-          <div className="flex items-center gap-2">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary">
-              <Stethoscope className="h-6 w-6 text-primary-foreground" />
-            </div>
-            <span className="text-xl font-bold tracking-tight">CareConnect</span>
-          </div>
-          <div className="hidden items-center gap-8 md:flex">
-            <Link href="#features" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Features</Link>
-            <Link href="#how-it-works" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">How it Works</Link>
-            <Link href="#security" className="text-sm font-medium text-muted-foreground hover:text-primary transition-colors">Security</Link>
-          </div>
-          <div className="flex items-center gap-4">
-            {loading ? (
-              <div className="flex items-center gap-2">
-                <div className="h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 animate-pulse flex items-center justify-center">
-                  <div className="h-4 w-4 bg-gray-400 dark:bg-gray-500 rounded-full animate-pulse"></div>
-                </div>
-                <span className="text-sm text-gray-500 dark:text-gray-400 animate-pulse">Loading...</span>
-              </div>
-            ) : user ? (
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="relative h-8 w-8 rounded-full hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors">
-                    <Avatar className="h-8 w-8">
-                      <AvatarImage src={profile?.avatar_url || undefined} alt={profile?.first_name || 'User'} />
-                      <AvatarFallback className="bg-primary text-primary-foreground">
-                        {profile?.first_name?.[0]}{profile?.last_name?.[0]}
-                      </AvatarFallback>
-                    </Avatar>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent className="w-56" align="end" forceMount>
-                  <div className="flex items-center justify-start gap-2 p-2">
-                    <div className="flex flex-col space-y-1 leading-none">
-                      <p className="font-medium">
-                        {profile?.first_name} {profile?.last_name}
-                      </p>
-                      <p className="w-[200px] truncate text-sm text-muted-foreground">
-                        {user?.email}
-                      </p>
-                    </div>
-                  </div>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem asChild>
-                    <Link href={getDashboardPath()} className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
-                      <UserCircle className="h-4 w-4" />
-                      Dashboard
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href="/profile" className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
-                      <UserCircle className="h-4 w-4" />
-                      Profile
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuItem asChild>
-                    <Link href="/settings" className="flex items-center gap-2 cursor-pointer hover:bg-accent hover:text-accent-foreground transition-colors">
-                      <Settings className="h-4 w-4" />
-                      Settings
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem className="text-red-600 cursor-pointer hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-900/20 transition-colors" onClick={handleSignOut}>
-                    Log out
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            ) : (
-              <>
-                <Link href="/login" className="text-sm font-medium hover:text-primary transition-colors">Login</Link>
-                <Link href="/register">
-                  <Button size="sm" className="rounded-full px-6">Get Started</Button>
-                </Link>
-              </>
-            )}
-          </div>
-        </div>
-      </nav>
+      <PublicNavbar />
 
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-32 pb-20 lg:pt-48 lg:pb-32">
@@ -194,14 +120,15 @@ export default function LandingPage() {
                   <ArrowRight className="ml-2 h-5 w-5" />
                 </Button>
               </Link>
-              <Button 
-                variant="outline" 
-                size="lg" 
-                className="h-14 rounded-full px-10 text-lg transition-all hover:bg-muted"
-                onClick={() => toast({ title: 'Experience the Future', description: 'Interactive demo is initializing...' })}
-              >
-                Watch Product Tour
-              </Button>
+              <Link href="/pricing">
+                <Button 
+                  variant="outline" 
+                  size="lg" 
+                  className="h-14 rounded-full px-10 text-lg transition-all hover:bg-muted"
+                >
+                  View Pricing Plans
+                </Button>
+              </Link>
             </motion.div>
 
             <motion.div variants={itemVariants} className="mt-16 grid grid-cols-2 gap-4 text-sm font-medium text-muted-foreground sm:flex sm:justify-center sm:gap-12">
@@ -290,6 +217,184 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* How It Works Section */}
+      <section id="how-it-works" className="py-24 lg:py-32 bg-muted/30">
+        <div className="container mx-auto px-4">
+          <div className="mb-20 text-center">
+            <h2 className="text-4xl font-bold tracking-tight sm:text-5xl">How CareConnect Works</h2>
+            <p className="mt-4 text-xl text-muted-foreground">Get started in minutes and transform your healthcare practice.</p>
+          </div>
+          <div className="grid gap-12 lg:grid-cols-4">
+            <div className="text-center">
+              <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground text-2xl font-bold">
+                1
+              </div>
+              <h3 className="mb-3 text-xl font-bold">Sign Up</h3>
+              <p className="text-muted-foreground">Create your account in seconds. Verify your credentials and choose your role.</p>
+            </div>
+            <div className="text-center">
+              <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground text-2xl font-bold">
+                2
+              </div>
+              <h3 className="mb-3 text-xl font-bold">Configure</h3>
+              <p className="text-muted-foreground">Set up your profile, clinic information, and preferences. Import existing patient data.</p>
+            </div>
+            <div className="text-center">
+              <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground text-2xl font-bold">
+                3
+              </div>
+              <h3 className="mb-3 text-xl font-bold">Connect</h3>
+              <p className="text-muted-foreground">Invite patients and team members. Start scheduling appointments and consultations.</p>
+            </div>
+            <div className="text-center">
+              <div className="mx-auto mb-6 flex h-16 w-16 items-center justify-center rounded-2xl bg-primary text-primary-foreground text-2xl font-bold">
+                4
+              </div>
+              <h3 className="mb-3 text-xl font-bold">Thrive</h3>
+              <p className="text-muted-foreground">Use AI-powered insights, telemedicine, and analytics to grow your practice.</p>
+            </div>
+          </div>
+          
+          <div className="mt-20 rounded-3xl bg-background p-8 border shadow-sm">
+            <h3 className="text-2xl font-bold mb-6 text-center">Seamless Integration Workflow</h3>
+            <div className="grid gap-8 md:grid-cols-3">
+              <div className="flex items-start gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Users className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="font-semibold mb-2">Patient Onboarding</h4>
+                  <p className="text-sm text-muted-foreground">Patients register, complete medical history, and book appointments through an intuitive interface.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Calendar className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="font-semibold mb-2">Smart Scheduling</h4>
+                  <p className="text-sm text-muted-foreground">AI optimizes appointment times, reduces no-shows, and balances provider workloads automatically.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                  <Heart className="h-5 w-5" />
+                </div>
+                <div>
+                  <h4 className="font-semibold mb-2">Continuous Care</h4>
+                  <p className="text-sm text-muted-foreground">Follow-up reminders, prescription management, and health monitoring keep patients engaged.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Security Section */}
+      <section id="security" className="py-24 lg:py-32">
+        <div className="container mx-auto px-4">
+          <div className="mb-20 text-center">
+            <h2 className="text-4xl font-bold tracking-tight sm:text-5xl">Enterprise-Grade Security</h2>
+            <p className="mt-4 text-xl text-muted-foreground">Your data is protected with industry-leading security measures.</p>
+          </div>
+          
+          <div className="grid gap-8 lg:grid-cols-2 mb-16">
+            <div className="space-y-6">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-green-100 dark:bg-green-900/20 text-green-600 dark:text-green-400">
+                  <Shield className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">HIPAA Compliant</h3>
+                  <p className="text-muted-foreground">Full compliance with HIPAA regulations, including business associate agreements and audit trails.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-100 dark:bg-blue-900/20 text-blue-600 dark:text-blue-400">
+                  <Lock className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">End-to-End Encryption</h3>
+                  <p className="text-muted-foreground">All data is encrypted in transit and at rest using AES-256 encryption standards.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-purple-100 dark:bg-purple-900/20 text-purple-600 dark:text-purple-400">
+                  <Globe className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">GDPR Ready</h3>
+                  <p className="text-muted-foreground">Comprehensive data protection measures compliant with global privacy regulations.</p>
+                </div>
+              </div>
+            </div>
+            
+            <div className="space-y-6">
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-orange-100 dark:bg-orange-900/20 text-orange-600 dark:text-orange-400">
+                  <Activity className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">Real-time Monitoring</h3>
+                  <p className="text-muted-foreground">24/7 security monitoring with instant threat detection and automated response systems.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/20 text-red-600 dark:text-red-400">
+                  <Users className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">Role-Based Access</h3>
+                  <p className="text-muted-foreground">Granular permission controls ensure users only access data they need.</p>
+                </div>
+              </div>
+              <div className="flex items-start gap-4">
+                <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-cyan-100 dark:bg-cyan-900/20 text-cyan-600 dark:text-cyan-400">
+                  <CheckCircle className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold mb-2">Regular Audits</h3>
+                  <p className="text-muted-foreground">Third-party security audits and penetration testing ensure continuous protection.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+          
+          <div className="rounded-3xl bg-gradient-to-r from-primary/5 to-accent/5 p-8 border">
+            <div className="text-center mb-8">
+              <h3 className="text-2xl font-bold mb-2">Security Certifications</h3>
+              <p className="text-muted-foreground">Trusted by leading healthcare organizations worldwide</p>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+              <div className="space-y-2">
+                <div className="mx-auto h-12 w-12 rounded-lg bg-background shadow-sm flex items-center justify-center">
+                  <Shield className="h-6 w-6 text-primary" />
+                </div>
+                <p className="text-sm font-medium">SOC 2 Type II</p>
+              </div>
+              <div className="space-y-2">
+                <div className="mx-auto h-12 w-12 rounded-lg bg-background shadow-sm flex items-center justify-center">
+                  <Lock className="h-6 w-6 text-primary" />
+                </div>
+                <p className="text-sm font-medium">ISO 27001</p>
+              </div>
+              <div className="space-y-2">
+                <div className="mx-auto h-12 w-12 rounded-lg bg-background shadow-sm flex items-center justify-center">
+                  <CheckCircle className="h-6 w-6 text-primary" />
+                </div>
+                <p className="text-sm font-medium">HITECH</p>
+              </div>
+              <div className="space-y-2">
+                <div className="mx-auto h-12 w-12 rounded-lg bg-background shadow-sm flex items-center justify-center">
+                  <Globe className="h-6 w-6 text-primary" />
+                </div>
+                <p className="text-sm font-medium">GDPR</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* CTA Section */}
       <section className="relative overflow-hidden py-24 lg:py-32">
         <div className="container mx-auto px-4 relative z-10">
@@ -322,25 +427,7 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Footer */}
-      <footer className="border-t py-12">
-        <div className="container mx-auto px-4">
-          <div className="flex flex-col items-center justify-between gap-6 sm:flex-row">
-            <div className="flex items-center gap-2">
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary">
-                <Stethoscope className="h-5 w-5 text-primary-foreground" />
-              </div>
-              <span className="font-bold">CareConnect</span>
-            </div>
-            <p className="text-sm text-muted-foreground">© 2026 CareConnect Inc. Built with clinical precision.</p>
-            <div className="flex items-center gap-6">
-              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">Privacy Policy</Link>
-              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">Terms of Service</Link>
-              <Link href="#" className="text-xs text-muted-foreground hover:text-primary">HIPAA Statement</Link>
-            </div>
-          </div>
-        </div>
-      </footer>
+      <PublicFooter />
     </div>
   )
 }

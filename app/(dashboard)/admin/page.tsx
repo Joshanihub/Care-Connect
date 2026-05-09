@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/auth-context'
+import { ProtectedLayout } from '@/components/auth/protected-layout'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
 import { Activity, AlertCircle, Calendar, DollarSign, TrendingUp, Users, Loader2 } from 'lucide-react'
@@ -14,6 +15,21 @@ import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
 type Profile = { id: string; role: string; first_name: string | null; last_name: string | null; is_verified: boolean | null }
 type Appointment = { id: string; status: string; priority: string | null; scheduled_at: string; reason_for_visit: string | null }
 type Payment = { amount: number | null; status: string | null; created_at: string }
+
+function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: ReactNode; note?: ReactNode }) {
+  return (
+    <Card>
+      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
+        <CardTitle className="text-sm font-medium">{title}</CardTitle>
+        {icon}
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold">{value}</div>
+        {note && <p className="text-xs text-muted-foreground">{note}</p>}
+      </CardContent>
+    </Card>
+  )
+}
 
 export default function AdminDashboard() {
   const router = useRouter()
@@ -128,17 +144,18 @@ export default function AdminDashboard() {
   const alerts = appointments.filter((appointment) => appointment.priority === 'urgent' || appointment.priority === 'emergency')
 
   return (
-    <div className="space-y-6 p-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <div>
-          <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
-          <p className="text-sm text-muted-foreground">Welcome to your administrative dashboard</p>
+    <ProtectedLayout requiredRole={['admin', 'superadmin']}>
+      <div className="space-y-6 p-6">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div>
+            <h1 className="text-3xl font-bold">{getTimeBasedGreeting()}, {getUserDisplayName(profile)}</h1>
+            <p className="text-sm text-muted-foreground">Welcome to your administrative dashboard</p>
+          </div>
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => router.push('/analytics')}>Analytics</Button>
+            <Button onClick={() => router.push('/staff')}>Manage Staff</Button>
+          </div>
         </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => router.push('/analytics')}>Analytics</Button>
-          <Button onClick={() => router.push('/staff')}>Manage Staff</Button>
-        </div>
-      </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
         <StatCard 
@@ -271,21 +288,7 @@ export default function AdminDashboard() {
           </div>
         </CardContent>
       </Card>
-    </div>
-  )
-}
-
-function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode; value: ReactNode; note?: ReactNode }) {
-  return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-        <CardTitle className="text-sm font-medium">{title}</CardTitle>
-        {icon}
-      </CardHeader>
-      <CardContent>
-        <div className="text-2xl font-bold">{value}</div>
-        {note && <p className="text-xs text-muted-foreground">{note}</p>}
-      </CardContent>
-    </Card>
+      </div>
+    </ProtectedLayout>
   )
 }

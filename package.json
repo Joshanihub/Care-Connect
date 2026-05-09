@@ -2,6 +2,7 @@
   "name": "care-connect",
   "version": "1.0.0",
   "private": true,
+  "type": "module",
   "engines": {
     "node": ">=20",
     "npm": ">=9"
@@ -26,6 +27,8 @@
     "db:migrate": "supabase db push",
     "db:generate-types": "supabase gen types typescript --local > types/database.ts",
     "db:generate-migration": "supabase migration new",
+    "setup:stripe-products": "npx ts-node scripts/setup-stripe-products.ts",
+    "test:subscription": "npx ts-node scripts/test-subscription-flow.ts",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
     "supabase:status": "supabase status",

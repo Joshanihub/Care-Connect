@@ -158,24 +158,9 @@ LEFT JOIN public.medical_records mr ON p.id = mr.doctor_id
 WHERE p.role = 'doctor'
 GROUP BY p.id, p.first_name, p.last_name;
 
--- Enable RLS for the views
-ALTER TABLE public.patient_dashboard_summary ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.doctor_dashboard_summary ENABLE ROW LEVEL SECURITY;
+-- Note: RLS cannot be enabled on views, so we handle access through policies on base tables
 
--- RLS policies for dashboard views
-CREATE POLICY "patient_dashboard_summary_select" ON public.patient_dashboard_summary
-  FOR SELECT USING (
-    auth.uid() = patient_id OR 
-    public.is_org_admin(organization_id) OR
-    public.current_role() IN ('admin', 'superadmin')
-  );
-
-CREATE POLICY "doctor_dashboard_summary_select" ON public.doctor_dashboard_summary
-  FOR SELECT USING (
-    auth.uid() = doctor_id OR 
-    public.is_org_admin(organization_id) OR
-    public.current_role() IN ('admin', 'superadmin')
-  );
+-- Note: View policies are handled through base table RLS policies
 
 -- Grant necessary permissions
 GRANT SELECT ON public.search_cache TO authenticated;

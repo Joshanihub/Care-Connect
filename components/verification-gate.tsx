@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Mail, Loader2, RefreshCcw, LogOut } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -8,6 +9,7 @@ import { useAuth } from '@/contexts/auth-context'
 import { toast } from '@/hooks/use-toast'
 
 export function VerificationGate({ children }: { children: React.ReactNode }) {
+  const router = useRouter()
   const { profile, refreshProfile, signOut, loading: authLoading } = useAuth()
   const [loading, setLoading] = useState(false)
 
@@ -24,6 +26,21 @@ export function VerificationGate({ children }: { children: React.ReactNode }) {
       toast({ title: 'Error', description: 'Failed to refresh status.', variant: 'destructive' })
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleSignOut = async () => {
+    try {
+      await signOut()
+      toast({ title: 'Signed out', description: 'See you again soon!' })
+      
+      // Force redirect immediately after successful signout
+      router.push('/login')
+    } catch (error) {
+      toast({ title: 'Error', description: 'Failed to sign out', variant: 'destructive' })
+      
+      // Still redirect even on error
+      router.push('/login')
     }
   }
 
@@ -65,7 +82,7 @@ export function VerificationGate({ children }: { children: React.ReactNode }) {
               <Button variant="outline" className="flex-1 gap-2" onClick={() => window.location.reload()}>
                 Refresh Page
               </Button>
-              <Button variant="ghost" className="flex-1 gap-2 text-destructive hover:bg-destructive/10" onClick={() => signOut()}>
+              <Button variant="ghost" className="flex-1 gap-2 text-destructive hover:bg-destructive/10" onClick={handleSignOut}>
                 <LogOut className="h-4 w-4" />
                 Sign Out
               </Button>

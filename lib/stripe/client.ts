@@ -116,7 +116,7 @@ export const subscriptionPlans: SubscriptionPlan[] = [
       'SMS notifications',
       'Basic analytics'
     ],
-    priceId: 'price_starter_monthly'
+    priceId: 'prod_UU4BQUnnwkcF57'
   },
   {
     id: 'professional',
@@ -133,7 +133,7 @@ export const subscriptionPlans: SubscriptionPlan[] = [
       'Priority support',
       'API access'
     ],
-    priceId: 'price_professional_monthly'
+    priceId: 'prod_UU4C4thwlaFTij'
   },
   {
     id: 'enterprise',
@@ -151,7 +151,7 @@ export const subscriptionPlans: SubscriptionPlan[] = [
       'HIPAA BAA',
       'Advanced analytics'
     ],
-    priceId: 'price_enterprise_monthly'
+    priceId: 'prod_UU4IRMmp21zuPJ'
   }
 ]
 

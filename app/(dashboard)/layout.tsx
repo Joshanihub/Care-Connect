@@ -117,9 +117,14 @@ export default function DashboardLayout({
     try {
       await signOut()
       toast({ title: 'Signed out', description: 'See you again soon!' })
+      
+      // Force redirect immediately after successful signout
       router.push('/login')
-    } catch (error) {
-      toast({ title: 'Error', description: 'Failed to sign out', variant: 'destructive' })
+    } catch (error: any) {
+      toast({ title: 'Error', description: 'Failed to sign out properly', variant: 'destructive' })
+      
+      // Still redirect even on error
+      router.push('/login')
     }
   }
 
@@ -146,6 +151,7 @@ export default function DashboardLayout({
   const utilityNavItems = [
     { href: '/notifications', label: 'Notifications', icon: Bell, roles: ['patient', 'doctor', 'nurse', 'admin', 'superadmin', 'pharmacist', 'lab_technician'] },
     { href: '/billing', label: 'Payments & Billing', icon: CreditCard, roles: ['patient', 'admin', 'superadmin'] },
+    { href: '/pricing', label: 'Pricing Plans', icon: CreditCard, roles: ['patient', 'admin', 'superadmin'] },
     { href: '/profile', label: 'My Profile', icon: UserCircle, roles: ['patient', 'doctor', 'nurse', 'admin', 'superadmin', 'pharmacist', 'lab_technician'] },
     { href: '/settings', label: 'Settings', icon: Settings, roles: ['patient', 'doctor', 'nurse', 'admin', 'superadmin', 'pharmacist', 'lab_technician'] },
   ]

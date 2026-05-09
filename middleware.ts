@@ -65,7 +65,21 @@ export async function middleware(req: NextRequest) {
   }
 
   // 4. Auth & RBAC
-  const publicRoutes = ['/', '/landing', '/login', '/register', '/forgot-password', '/verify-email', '/api/auth/verify']
+  const publicRoutes = [
+    '/', 
+    '/landing', 
+    '/login', 
+    '/register', 
+    '/forgot-password', 
+    '/verify-email',
+    '/api/auth/verify',
+    '/pricing',
+    '/terms',
+    '/hipaa',
+    '/about',
+    '/blog',
+    '/contact'
+  ]
   const isPublicRoute = publicRoutes.some(route => pathname === route || pathname.startsWith(route))
 
   if (isPublicRoute || pathname.startsWith('/_next') || pathname.includes('favicon.ico')) {

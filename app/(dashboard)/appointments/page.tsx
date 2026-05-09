@@ -70,9 +70,9 @@ export default function AppointmentsPage() {
       query = query.eq('organization_id', profile.organization_id)
     }
 
-    // Timeout promise - increased for better reliability
+    // Timeout promise - optimized for better UX
     const timeoutPromise = new Promise((_, reject) => 
-      setTimeout(() => reject(new Error('Database connection timeout')), 45000)
+      setTimeout(() => reject(new Error('Database connection timeout')), 10000)
     )
     
     try {

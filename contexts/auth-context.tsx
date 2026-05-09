@@ -4,6 +4,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { User } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
+import { SessionPersistence } from '@/lib/session-persistence'
 
 type Profile = Database['public']['Tables']['profiles']['Row'] & {
   organizations?: {
@@ -43,6 +44,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           // Optimistic: set loading to false immediately after getting session
           setLoading(false)
           await fetchProfile(session.user.id)
+          // Update last seen for remembered users
+          SessionPersistence.updateLastSeen()
         } else {
           setLoading(false)
         }
@@ -70,6 +73,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       
       if (session?.user) {
         await fetchProfile(session.user.id)
+        // Update last seen for remembered users
+        SessionPersistence.updateLastSeen()
       } else {
         setProfile(null)
       }
@@ -109,16 +114,42 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const signIn = async (email: string, password: string) => {
-    const result = await supabase.auth.signInWithPassword({
-      email,
-      password,
-    })
+    try {
+      const result = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      })
 
-    if (result.error) {
-      throw result.error
+      if (result.error) {
+        throw result.error
+      }
+
+      // Check both result.user and result.data.user (different Supabase versions)
+      const user = result.user || result.data?.user
+
+      // Save user info for session persistence
+      if (user) {
+        // Update user state immediately
+        setUser(user)
+        
+        // Fetch profile to save complete user info
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', user.id)
+          .single()
+        
+        setProfile(profile as Profile)
+        SessionPersistence.handleSuccessfulSignIn(user, profile)
+        
+        // Return success with user for redirect handling
+        return { ...result, user }
+      } else {
+        return result
+      }
+    } catch (error) {
+      throw error
     }
-
-    return result
   }
 
   const signUp = async (
@@ -151,10 +182,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }
 
   const signOut = async () => {
-    const { error } = await supabase.auth.signOut()
-    if (error) {
-      throw error
+    console.log('AuthContext: signOut called')
+    
+    try {
+      // Sign out from Supabase
+      const { error } = await supabase.auth.signOut()
+      
+      if (error) {
+        console.error('AuthContext: Supabase signOut error:', error)
+        
+        // Don't throw error for common Supabase issues that still clear session
+        if (error.message?.includes('Bad Request') || error.status === 400) {
+          console.warn('Ignoring Supabase 400 error - session still cleared')
+        } else {
+          throw error
+        }
+      } else {
+        console.log('AuthContext: Supabase signOut successful')
+      }
+    } catch (error: any) {
+      console.error('AuthContext: Unexpected signOut error:', error)
     }
+    
+    // Handle session persistence
+    SessionPersistence.handleSignOut()
+    
+    // Always clear local state regardless of Supabase response
+    console.log('AuthContext: Clearing local state')
+    setUser(null)
+    setProfile(null)
+    setError(null)
+    
+    console.log('AuthContext: Sign out completed')
   }
 
   const refreshProfile = async () => {
