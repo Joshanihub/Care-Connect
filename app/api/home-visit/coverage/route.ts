@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { supabaseServer } from '@/lib/supabase/server'
 import { z } from 'zod'
 import { cookies } from 'next/headers'
 
@@ -34,7 +34,7 @@ const homeVisitRequestSchema = z.object({
 export async function GET(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const { searchParams } = new URL(request.url)
     const parsed = coverageCheckSchema.safeParse({
       address: searchParams.get('address') || undefined,
@@ -50,8 +50,8 @@ export async function GET(request: Request) {
     const { address, postalCode, latitude, longitude } = parsed.data
 
     // Fetch service areas from database
-    const { data: serviceAreas, error } = await supabase
-      .from('home_visit_service_areas')
+    const { data: serviceAreas, error } = await (supabase
+      .from('home_visit_service_areas' as any)
       .select(`
         id,
         name,
@@ -63,7 +63,7 @@ export async function GET(request: Request) {
         operating_hours,
         coverage_area
       `)
-      .eq('is_active', true)
+      .eq('is_active', true) as any)
 
     if (error) {
       console.error('Database error:', error)
@@ -146,7 +146,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const body = await request.json()
     const parsed = homeVisitRequestSchema.safeParse(body)
 
@@ -177,11 +177,11 @@ export async function POST(request: Request) {
       estimated_arrival: getEstimatedArrivalTime(coverageResult.serviceArea!, urgencyLevel)
     }
 
-    const { data: requestRecord, error } = await supabase
-      .from('home_visit_requests')
-      .insert([visitData])
+    const { data: requestRecord, error } = await (supabase
+      .from('home_visit_requests' as any)
+      .insert([visitData] as any)
       .select()
-      .single()
+      .single() as any)
 
     if (error) {
       console.error('Database error creating home visit request:', error)

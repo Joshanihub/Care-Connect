@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { supabaseServer } from '@/lib/supabase/server'
 import { z } from 'zod'
 import { cookies } from 'next/headers'
 
@@ -202,7 +202,7 @@ function getNextAvailableTime(kiosk: TelemedicineKiosk): string {
 export async function GET(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const { searchParams } = new URL(request.url)
     const parsed = searchSchema.safeParse({
       latitude: searchParams.get('latitude') ? Number(searchParams.get('latitude')) : undefined,
@@ -220,10 +220,10 @@ export async function GET(request: Request) {
     const { latitude, longitude, radius, status, features, language } = parsed.data
 
     // Fetch real kiosks from database
-    let query = supabase
-      .from('telemedicine_kiosks')
+    let query = (supabase
+      .from('telemedicine_kiosks' as any)
       .select('*')
-      .eq('is_active', true)
+      .eq('is_active', true) as any)
 
     // Filter by status if specified
     if (status) {
@@ -333,7 +333,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const body = await request.json()
     const parsed = bookingSchema.safeParse(body)
 
@@ -364,21 +364,21 @@ export async function POST(request: Request) {
 
     // Create booking record in database
     const bookingId = `booking-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`
-    const { data: booking, error: bookingError } = await supabase
-      .from('kiosk_bookings')
+    const { data: booking, error: bookingError } = await (supabase
+      .from('kiosk_bookings' as any)
       .insert({
-        id: bookingId,
         kiosk_id: kioskId,
         user_id: userId,
         appointment_time: appointmentTime,
-        duration: duration,
+        duration,
         consultation_type: consultationType,
-        notes: notes,
+        notes,
+        booking_id: bookingId,
         status: 'confirmed',
         created_at: new Date().toISOString()
-      })
+      } as any)
       .select()
-      .single()
+      .single() as any)
 
     if (bookingError) {
       console.error('Database error creating booking:', bookingError)

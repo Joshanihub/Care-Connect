@@ -6,10 +6,18 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Stethoscope } from 'lucide-react'
 import { SmartLogin } from '@/components/auth/smart-login'
 
-export default function LoginClient() {
+function LoginContent() {
   const searchParams = useSearchParams()
   const redirectTo = searchParams.get('redirectTo') || undefined
 
+  return (
+    <div className="w-full max-w-md mx-auto">
+      <SmartLogin redirectTo={redirectTo} />
+    </div>
+  )
+}
+
+export default function LoginClient() {
   return (
     <Suspense fallback={
       <Card className="glass-card border-none shadow-2xl">
@@ -24,9 +32,7 @@ export default function LoginClient() {
         </CardHeader>
       </Card>
     }>
-      <div className="w-full max-w-md mx-auto">
-        <SmartLogin redirectTo={redirectTo} />
-      </div>
+      <LoginContent />
     </Suspense>
   )
 }

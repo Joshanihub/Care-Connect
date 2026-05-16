@@ -29,6 +29,8 @@
     "db:generate-migration": "supabase migration new",
     "setup:stripe-products": "npx ts-node scripts/setup-stripe-products.ts",
     "test:subscription": "npx ts-node scripts/test-subscription-flow.ts",
+    "db:create-user-emails-view": "npx ts-node scripts/create-user-emails-view.ts",
+    "db:reset-and-seed": "npx ts-node scripts/reset-and-seed-database.ts",
     "supabase:start": "supabase start",
     "supabase:stop": "supabase stop",
     "supabase:status": "supabase status",

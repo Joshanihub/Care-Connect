@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server'
-import { createClient } from '@/lib/supabase/server'
+import { supabaseServer } from '@/lib/supabase/server'
 import { z } from 'zod'
 import { cookies } from 'next/headers'
 import { Database } from '@/types/database'
@@ -44,7 +44,7 @@ function calculateDistance(lat1: number, lon1: number, lat2: number, lon2: numbe
 export async function GET(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const { searchParams } = new URL(request.url)
     const parsed = schema.safeParse({
       latitude: searchParams.get('latitude') ? Number(searchParams.get('latitude')) : undefined,
@@ -60,14 +60,14 @@ export async function GET(request: Request) {
     const { latitude, longitude, radius, traumaLevel } = parsed.data
 
     // Fetch real emergency facilities from database
-    let query = supabase
-      .from('emergency_facilities')
+    let query = (supabase
+      .from('emergency_facilities' as any)
       .select('*')
-      .eq('is_active', true)
+      .eq('is_active', true) as any)
 
     // Filter by trauma level if specified
     if (traumaLevel) {
-      query = query.eq('trauma_level', traumaLevel)
+      query = query.eq('trauma_level', traumaLevel) as any
     }
 
     const { data: facilities, error } = await query
@@ -94,7 +94,7 @@ export async function GET(request: Request) {
     }
 
     // Process facilities with real-time data
-    let processedFacilities = facilities.map((facility: EmergencyFacility) => ({
+    let processedFacilities = facilities.map((facility: any) => ({
       id: facility.id,
       name: facility.name,
       address: facility.address,
@@ -143,7 +143,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const cookieStore = await cookies()
-    const supabase = createClient(cookieStore)
+    const supabase = await supabaseServer()
     const body = await request.json()
     const { facilityId, erWaitTime, erCapacity } = body
 
@@ -152,16 +152,16 @@ export async function POST(request: Request) {
     }
 
     // Update real facility data in database
-    const { data, error } = await supabase
-      .from('emergency_facilities')
+    const { data, error } = await (supabase
+      .from('emergency_facilities' as any)
       .update({
         current_wait_time: erWaitTime,
         current_capacity: erCapacity,
         last_updated: new Date().toISOString()
-      })
+      } as any)
       .eq('id', facilityId)
       .select()
-      .single()
+      .single() as any)
 
     if (error) {
       console.error('Database error updating facility:', error)

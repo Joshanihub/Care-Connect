@@ -7,7 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { useAuth } from '@/contexts/auth-context'
 import { ProtectedLayout } from '@/components/auth/protected-layout'
-import { createClient } from '@/lib/supabase/client'
+import { supabase } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
 import { Activity, AlertCircle, Calendar, DollarSign, TrendingUp, Users, Loader2 } from 'lucide-react'
 import { getTimeBasedGreeting, getUserDisplayName } from '@/lib/utils'
@@ -34,7 +34,7 @@ function StatCard({ title, icon, value, note }: { title: string; icon: ReactNode
 export default function AdminDashboard() {
   const router = useRouter()
   const { profile } = useAuth()
-  const supabase = useMemo(() => createClient(), [])
+  const [supabaseClient, setSupabaseClient] = useState<any>(null)
   const [staff, setStaff] = useState<Profile[]>([])
   const [patients, setPatients] = useState<Profile[]>([])
   const [appointments, setAppointments] = useState<Appointment[]>([])
@@ -47,8 +47,16 @@ export default function AdminDashboard() {
   })
 
   useEffect(() => {
+    const initializeSupabase = async () => {
+      const client = await supabase()
+      setSupabaseClient(client)
+    }
+    initializeSupabase()
+  }, [])
+
+  useEffect(() => {
     const loadDashboard = async () => {
-      if (!profile?.organization_id) return
+      if (!profile?.organization_id || !supabaseClient) return
       setLoading(true)
       
       // Set loading states
@@ -72,7 +80,7 @@ export default function AdminDashboard() {
         // Load profiles with timeout
         try {
           setLoadingStates(prev => ({ ...prev, profiles: true }))
-          const profilesPromise = supabase
+          const profilesPromise = supabaseClient
             .from('profiles')
             .select('id, role, first_name, last_name, is_verified')
             .eq('organization_id', profile.organization_id)
@@ -93,7 +101,7 @@ export default function AdminDashboard() {
         // Load appointments with timeout
         try {
           setLoadingStates(prev => ({ ...prev, appointments: true }))
-          const appointmentsPromise = supabase
+          const appointmentsPromise = supabaseClient
             .from('appointments')
             .select('id, status, priority, scheduled_at, reason_for_visit')
             .eq('organization_id', profile.organization_id)
@@ -114,7 +122,7 @@ export default function AdminDashboard() {
         // Load payments with timeout
         try {
           setLoadingStates(prev => ({ ...prev, payments: true }))
-          const paymentsPromise = supabase
+          const paymentsPromise = supabaseClient
             .from('payments')
             .select('amount, status, created_at')
             .eq('organization_id', profile.organization_id)
@@ -137,7 +145,7 @@ export default function AdminDashboard() {
       }
     }
     loadDashboard()
-  }, [profile?.organization_id, supabase])
+  }, [profile, supabaseClient])
 
   const completed = appointments.filter((appointment) => appointment.status === 'completed').length
   const monthlyRevenue = payments.reduce((total, payment) => total + Number(payment.amount ?? 0), 0)

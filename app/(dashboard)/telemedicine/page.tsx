@@ -8,6 +8,9 @@ import { useAuth } from '@/contexts/auth-context'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from '@/hooks/use-toast'
 import { Calendar, Clock, Mic, MicOff, Monitor, PhoneOff, ScreenShare, User, Video, VideoOff } from 'lucide-react'
+import { AdvancedVideoConsultation } from '@/components/telemedicine/advanced-video-consultation'
+import { TelemedicineDashboard } from '@/components/telemedicine/telemedicine-dashboard'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 
 type TelemedicineAppointment = {
   id: string
@@ -84,13 +87,14 @@ export default function TelemedicinePage() {
 
   return (
     <div className="space-y-6 p-6">
-      <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-        <h1 className="text-3xl font-bold">Telemedicine</h1>
-        <Button variant="outline" onClick={loadAppointments}>
-          <Video className="mr-2 h-4 w-4" />
-          Refresh Rooms
-        </Button>
-      </div>
+      <Tabs defaultValue="consultations" className="space-y-4">
+        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <h1 className="text-3xl font-bold">Telemedicine</h1>
+          <TabsList>
+            <TabsTrigger value="consultations">Consultations</TabsTrigger>
+            <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+          </TabsList>
+        </div>
 
       <Card className="bg-gray-900 text-white">
         <CardContent className="p-6">
@@ -180,6 +184,66 @@ export default function TelemedicinePage() {
           )}
         </CardContent>
       </Card>
+
+        {/* Consultations Tab */}
+        <TabsContent value="consultations">
+          <div className="space-y-6">
+            <div className="flex justify-end">
+              <Button variant="outline" onClick={loadAppointments}>
+                <Video className="mr-2 h-4 w-4" />
+                Refresh Rooms
+              </Button>
+            </div>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Upcoming Video Consultations</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {loading && <p className="text-sm text-muted-foreground">Loading telemedicine appointments...</p>}
+                {!loading && upcoming.length === 0 && <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No upcoming telemedicine appointments are stored.</div>}
+                <div className="space-y-4">
+                  {upcoming.map((appointment) => (
+                    <ConsultationRow
+                      key={appointment.id}
+                      appointment={appointment}
+                      action={
+                        appointment.video_room_url ? (
+                          <Button size="sm" onClick={() => window.open(appointment.video_room_url!, '_blank', 'noopener,noreferrer')}>Join Now</Button>
+                        ) : (
+                          <Button size="sm" variant="outline" disabled={creatingRoomId === appointment.id} onClick={() => createRoom(appointment)}>
+                            Prepare Room
+                          </Button>
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle>Recent Consultations</CardTitle>
+              </CardHeader>
+              <CardContent>
+                {recent.length === 0 ? (
+                  <div className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">No completed telemedicine consultations are stored.</div>
+                ) : (
+                  <div className="space-y-4">
+                    {recent.map((appointment) => <ConsultationRow key={appointment.id} appointment={appointment} action={<span className="text-sm capitalize text-muted-foreground">{appointment.status}</span>} />)}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        {/* Dashboard Tab */}
+        <TabsContent value="dashboard">
+          <TelemedicineDashboard />
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

@@ -10,7 +10,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { toast } from '@/hooks/use-toast'
-import { createClient } from '@/lib/supabase/client'
+import { supabase } from '@/lib/supabase/client'
 import { useAuth } from '@/contexts/auth-context'
 import { Calendar, Clock, MapPin, Plus, Search, User, Video, XCircle, Loader2 } from 'lucide-react'
 import { ErrorFallback } from '@/components/error-fallback'
@@ -21,7 +21,7 @@ type Person = { id: string; first_name: string; last_name: string; role: string 
 const appointmentTypes = ['in-person', 'telemedicine', 'home-visit'] as const
 
 export default function AppointmentsPage() {
-  const supabase = createClient()
+  const [supabaseClient, setSupabaseClient] = useState<any>(null)
   const { user, profile } = useAuth()
   const [appointments, setAppointments] = useState<Appointment[]>([])
   const [patients, setPatients] = useState<Person[]>([])
@@ -44,6 +44,14 @@ export default function AppointmentsPage() {
     reason_for_visit: '',
   })
 
+  useEffect(() => {
+    const initializeSupabase = async () => {
+      const client = await supabase()
+      setSupabaseClient(client)
+    }
+    initializeSupabase()
+  }, [])
+
   const names = useMemo(() => {
     const map = new Map<string, string>()
     ;[...patients, ...doctors].forEach((person) => {
@@ -53,8 +61,9 @@ export default function AppointmentsPage() {
   }, [patients, doctors])
 
   const loadData = async () => {
-    if (!user) return
+    if (!user || !supabaseClient) return
     setLoading(true)
+    setError(null)
     
     // Set loading states
     setLoadingStates({
@@ -63,7 +72,7 @@ export default function AppointmentsPage() {
       doctors: true
     })
     
-    let query = supabase.from('appointments').select('*').order('scheduled_at', { ascending: true })
+    let query = supabaseClient.from('appointments').select('*').order('scheduled_at', { ascending: true })
     if (profile?.role === 'patient') query = query.eq('patient_id', user.id)
     if (profile?.role === 'doctor') query = query.eq('doctor_id', user.id)
     if (profile?.organization_id && ['admin', 'nurse', 'pharmacist', 'lab_technician'].includes(profile.role)) {
@@ -92,7 +101,7 @@ export default function AppointmentsPage() {
       // Load patients with timeout
       try {
         setLoadingStates(prev => ({ ...prev, patients: true }))
-        const patientsPromise = supabase
+        const patientsPromise = supabaseClient
           .from('profiles')
           .select('id, first_name, last_name, role')
           .eq('role', 'patient')
@@ -111,7 +120,7 @@ export default function AppointmentsPage() {
       // Load doctors with timeout
       try {
         setLoadingStates(prev => ({ ...prev, doctors: true }))
-        const doctorsPromise = supabase
+        const doctorsPromise = supabaseClient
           .from('profiles')
           .select('id, first_name, last_name, role')
           .eq('role', 'doctor')
@@ -139,7 +148,7 @@ export default function AppointmentsPage() {
 
   useEffect(() => {
     loadData()
-  }, [user?.id, profile?.role, profile?.organization_id])
+  }, [user?.id, profile?.role, profile?.organization_id, supabaseClient])
 
   const filteredAppointments = appointments.filter((appointment) => {
     const patient = names.get(appointment.patient_id) || ''
@@ -156,7 +165,7 @@ export default function AppointmentsPage() {
     }
 
     const scheduledAt = new Date(`${form.date}T${form.time}`).toISOString()
-    const { error } = await supabase.from('appointments').insert({
+    const { error } = await supabaseClient.from('appointments').insert({
       patient_id: form.patient_id,
       doctor_id: form.doctor_id,
       organization_id: profile?.organization_id,
@@ -178,7 +187,7 @@ export default function AppointmentsPage() {
   }
 
   const updateStatus = async (id: string, status: string) => {
-    const { error } = await supabase.from('appointments').update({ status }).eq('id', id)
+    const { error } = await supabaseClient.from('appointments').update({ status, updated_at: new Date().toISOString() }).eq('id', id)
     if (error) {
       toast({ title: 'Update failed', description: error.message, variant: 'destructive' })
       return
@@ -189,7 +198,7 @@ export default function AppointmentsPage() {
 
   const deleteAppointment = async (id: string) => {
     if (!confirm('Are you sure you want to delete this appointment?')) return
-    const { error } = await supabase.from('appointments').delete().eq('id', id)
+    const { error } = await supabaseClient.from('appointments').delete().eq('id', id)
     if (error) {
       toast({ title: 'Delete failed', description: error.message, variant: 'destructive' })
       return

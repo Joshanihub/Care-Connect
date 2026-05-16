@@ -1,9 +1,9 @@
-import { createClient } from '@/lib/supabase/server'
+import { supabaseServer } from '@/lib/supabase/server'
 import { cookies } from 'next/headers'
 
 export default async function SupabaseDemoPage() {
   const cookieStore = await cookies()
-  const supabase = createClient(cookieStore)
+  const supabase = await supabaseServer()
 
   const { data: organizations, error } = await supabase
     .from('organizations')
