@@ -6,6 +6,20 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
+type FlexibleRow = {
+  id: string
+  created_at: string
+  updated_at?: string | null
+  [key: string]: any
+}
+
+type FlexibleTable = {
+  Row: FlexibleRow
+  Insert: { [key: string]: any }
+  Update: { [key: string]: any }
+  Relationships: []
+}
+
 export type Database = {
   // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
@@ -1168,6 +1182,19 @@ export type Database = {
           },
         ]
       }
+      emergency_notifications: FlexibleTable
+      help_faqs: FlexibleTable
+      home_visit_requests: FlexibleTable
+      home_visit_service_areas: FlexibleTable
+      kiosk_bookings: FlexibleTable
+      recording_consent_requests: FlexibleTable
+      symptoms: FlexibleTable
+      telemedicine_analytics: FlexibleTable
+      telemedicine_call_logs: FlexibleTable
+      telemedicine_emergencies: FlexibleTable
+      telemedicine_kiosks: FlexibleTable
+      telemedicine_messages: FlexibleTable
+      user_settings: FlexibleTable
     }
     Views: {
       [_ in never]: never

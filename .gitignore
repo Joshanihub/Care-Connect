@@ -35,8 +35,15 @@ lerna-debug.log*
 .env.vercel
 .env.netlify
 
+# Project-specific secret/env files
+.env.example
+.envrc
+.secrets
+.secrets.*
+
 # vercel
 .vercel
+
 
 # typescript
 *.tsbuildinfo

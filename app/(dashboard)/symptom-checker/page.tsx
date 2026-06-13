@@ -40,7 +40,7 @@ export default function SymptomCheckerPage() {
 
         if (error) throw error
         
-        setAvailableSymptoms(data || [])
+        setAvailableSymptoms((data || []) as unknown as Symptom[])
       } catch (error) {
         console.error('Failed to load symptoms:', error)
         toast({ 

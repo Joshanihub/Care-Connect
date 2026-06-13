@@ -49,7 +49,9 @@ class ConnectionManager {
    */
   async checkConnection(): Promise<ConnectionStatus> {
     try {
-      const isConnected = await ensureConnection();
+      const client = ensureConnection();
+      const { error } = await client.from('profiles').select('id').limit(1);
+      const isConnected = !error;
       
       this.status = {
         isConnected,

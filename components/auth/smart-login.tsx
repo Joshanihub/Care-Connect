@@ -25,13 +25,17 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
   const [loading, setLoading] = useState(false)
   const [rememberedUser, setRememberedUser] = useState<any>(null)
   const [showPasswordForm, setShowPasswordForm] = useState(false)
+  const [verificationRequiredEmail, setVerificationRequiredEmail] = useState<string | null>(null)
+  const [verificationErrorMessage, setVerificationErrorMessage] = useState<string | null>(null)
+  const [loginErrorMessage, setLoginErrorMessage] = useState<string | null>(null)
+  const [resendLoading, setResendLoading] = useState(false)
   const [timeSinceLastSession, setTimeSinceLastSession] = useState('')
 
   useEffect(() => {
     // Check for remembered user on component mount
     const checkRememberedUser = async () => {
       const autoSignInResult = await SessionPersistence.attemptAutoSignIn()
-      
+
       if (autoSignInResult.success) {
         // User is already signed in, redirect them
         toast({
@@ -59,41 +63,59 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
     if (!email || !password) return
 
     setLoading(true)
+    setVerificationRequiredEmail(null)
+    setVerificationErrorMessage(null)
+    setLoginErrorMessage(null)
+
     try {
       const result = await signIn(email, password)
-      
+
       if (result.user) {
         toast({
           title: 'Welcome back!',
           description: 'Successfully signed in to your account',
         })
-        
+
         // Clear remembered user if signing in as different user
         if (rememberedUser && rememberedUser.email !== email) {
           console.log('SmartLogin: Clearing remembered user - different email detected')
           SessionPersistence.clearRememberedUser()
         }
-        
+
         // Get role-based dashboard path
         const userRole = profile?.role || 'patient'
-        const dashboardPath = userRole === 'admin' ? '/admin' : 
+        const dashboardPath = userRole === 'admin' ? '/admin' :
                            userRole === 'doctor' ? '/doctor' :
                            userRole === 'nurse' ? '/nurse' :
                            userRole === 'pharmacist' ? '/pharmacist' :
                            userRole === 'lab_technician' ? '/lab-technician' :
                            '/patient'
-        
+
         // Wait a moment for auth context to update, then redirect
         setTimeout(() => {
           router.push(redirectTo || dashboardPath)
         }, 500)
       }
     } catch (error: any) {
-      toast({
-        title: 'Sign in failed',
-        description: error.message || 'Please check your credentials',
-        variant: 'destructive'
-      })
+      const message = error?.message || 'Please check your credentials'
+      const normalizedMessage = String(message).toLowerCase()
+
+      if (error?.name === 'EmailNotVerified' || normalizedMessage.includes('email not confirmed') || normalizedMessage.includes('email not verified')) {
+        setVerificationRequiredEmail(email)
+        setVerificationErrorMessage(message)
+        toast({
+          title: 'Email not confirmed',
+          description: 'Please verify your email before signing in. You can resend the verification link below.',
+          variant: 'destructive'
+        })
+      } else {
+        setLoginErrorMessage(message)
+        toast({
+          title: 'Sign in failed',
+          description: message,
+          variant: 'destructive'
+        })
+      }
     } finally {
       setLoading(false)
     }
@@ -104,6 +126,44 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
     setEmail('')
     setPassword('')
     setShowPasswordForm(false)
+    setVerificationRequiredEmail(null)
+    setVerificationErrorMessage(null)
+    setLoginErrorMessage(null)
+  }
+
+  const handleResendVerification = async () => {
+    if (!verificationRequiredEmail) return
+
+    setResendLoading(true)
+    try {
+      const response = await fetch('/api/auth/resend-verification', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: verificationRequiredEmail }),
+      })
+
+      if (response.ok) {
+        toast({
+          title: 'Verification email resent',
+          description: 'Check your inbox for a new verification link.',
+        })
+      } else {
+        const data = await response.json()
+        toast({
+          title: 'Resend failed',
+          description: data.error || 'Unable to resend verification email.',
+          variant: 'destructive',
+        })
+      }
+    } catch (err) {
+      toast({
+        title: 'Resend failed',
+        description: 'Something went wrong while resending the email.',
+        variant: 'destructive',
+      })
+    } finally {
+      setResendLoading(false)
+    }
   }
 
   const getDashboardPath = (role?: string) => {
@@ -168,7 +228,38 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
             <Button type="submit" className="w-full" disabled={loading}>
               {loading ? 'Signing in...' : 'Sign In'}
             </Button>
+            {loginErrorMessage && (
+              <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+                {loginErrorMessage}
+              </div>
+            )}
           </form>
+
+          {verificationRequiredEmail && (
+            <div className="rounded-3xl border border-yellow-200 bg-yellow-50 p-6 shadow-sm text-sm text-yellow-900">
+              <div className="mb-4 flex items-start gap-3">
+                <div className="mt-1 h-10 w-10 rounded-3xl bg-yellow-100 text-yellow-800 grid place-items-center">
+                  !
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-yellow-950">Email verification required</h3>
+                  <p className="mt-1 text-sm text-yellow-900/90">
+                    Your email <span className="font-semibold">{verificationRequiredEmail}</span> is not verified yet.
+                    Please check your inbox for the verification link or resend it below.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleResendVerification}
+                disabled={resendLoading || loading}
+                className="w-full"
+              >
+                {resendLoading ? 'Resending...' : 'Resend verification email'}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     )
@@ -207,8 +298,8 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
               We remember you! Click below to continue to your account.
             </p>
           </div>
-          
-          <Button 
+
+          <Button
             onClick={() => setShowPasswordForm(true)}
             className="w-full"
             size="lg"
@@ -216,19 +307,19 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
             <Lock className="mr-2 h-4 w-4" />
             Continue as {rememberedUser.name?.split(' ')[0] || 'User'}
           </Button>
-          
+
           <div className="text-center space-y-2">
-            <Button 
-              type="button" 
+            <Button
+              type="button"
               variant="outline"
               onClick={handleDifferentUser}
               className="w-full"
             >
               Sign in as different user
             </Button>
-            
+
             <div className="text-xs text-muted-foreground">
-              Don't have an account? 
+              Don't have an account?
               <Link href="/register" className="text-primary hover:underline ml-1">
                 Create account
               </Link>
@@ -297,10 +388,47 @@ export function SmartLogin({ redirectTo }: SmartLoginProps) {
           <Button type="submit" className="w-full" disabled={loading}>
             {loading ? 'Signing in...' : 'Sign In'}
           </Button>
+          {loginErrorMessage && (
+            <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">
+              {loginErrorMessage}
+            </div>
+          )}
         </form>
+
+        {verificationRequiredEmail && (
+          <div className="rounded-3xl border border-yellow-200 bg-yellow-50 p-6 shadow-sm text-sm text-yellow-900">
+            <div className="mb-4 flex items-start gap-3">
+              <div className="mt-1 h-10 w-10 rounded-3xl bg-yellow-100 text-yellow-800 grid place-items-center">
+                !
+              </div>
+              <div>
+                <h3 className="text-base font-semibold text-yellow-950">Email verification required</h3>
+                <p className="mt-2 text-sm text-yellow-900/90">
+                  Your email <span className="font-semibold">{verificationRequiredEmail}</span> is not verified yet.
+                  Please check your inbox for the verification link or resend it below.
+                </p>
+              </div>
+            </div>
+            {verificationErrorMessage && (
+              <p className="mb-4 rounded-xl bg-yellow-100 p-3 text-sm text-yellow-950">
+                {verificationErrorMessage}
+              </p>
+            )}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleResendVerification}
+              disabled={resendLoading || loading}
+              className="w-full"
+            >
+              {resendLoading ? 'Resending...' : 'Resend verification email'}
+            </Button>
+          </div>
+        )}
+
         <div className="text-center space-y-2">
-          <Button 
-            type="button" 
+          <Button
+            type="button"
             variant="outline"
             onClick={handleDifferentUser}
             className="w-full"

@@ -387,7 +387,11 @@ export async function GET(request: Request) {
     // If category is specified, add it to the query
     const finalQuery = category ? `${query} ${category}` : query
     
-    const results = await searchGlobalMedicalFacilities(finalQuery, proximity || undefined, language)
+    const results = await searchGlobalMedicalFacilities(finalQuery, proximity || undefined, language) as {
+      features: any[]
+      providers: any[]
+      attributions: any[]
+    }
     
     if (results.features.length === 0) {
       return NextResponse.json({

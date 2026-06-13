@@ -197,7 +197,7 @@ export function TelemedicineDashboard() {
     const { data, error } = await query
     
     if (!error && data) {
-      setCallLogs(data as CallLog[])
+      setCallLogs(data as unknown as CallLog[])
     }
   }
 
@@ -220,7 +220,7 @@ export function TelemedicineDashboard() {
     const { data, error } = await query
     
     if (!error && data) {
-      setEmergencies(data as Emergency[])
+      setEmergencies(data as unknown as Emergency[])
     }
   }
 

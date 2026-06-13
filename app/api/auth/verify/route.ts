@@ -31,6 +31,29 @@ export async function GET(request: Request) {
   }
 
   if (verificationData.verified_at) {
+    // Token was already consumed, but we still want to ensure
+    // the Supabase auth user is confirmed and the profile is marked verified.
+    const { error: profileError } = await supabase
+      .from('profiles')
+      .update({ is_verified: true })
+      .eq('id', verificationData.user_id);
+
+    if (profileError) {
+      console.error('Error updating profile is_verified for already-verified token:', profileError);
+    }
+
+    const { error: authConfirmError } = await supabase.auth.admin.updateUserById(
+      verificationData.user_id,
+      {
+        email_confirmed_at: new Date().toISOString(),
+      }
+    );
+
+    if (authConfirmError) {
+      console.error('Error confirming auth account for already-verified token:', authConfirmError);
+      return NextResponse.redirect(new URL('/login?error=Failed to confirm email on auth account', request.url));
+    }
+
     return NextResponse.redirect(new URL('/login?message=Email already verified', request.url));
   }
 
@@ -65,11 +88,20 @@ export async function GET(request: Request) {
     console.error('Failed to send welcome email:', welcomeError);
   }
 
-  // 5. Optionally update Supabase Auth's email_confirmed_at if you want native consistency
-  // (Note: This requires admin privileges which service role has)
-  await supabase.auth.admin.updateUserById(verificationData.user_id, {
-    email_confirm: true
-  });
+  // 5. Update Supabase Auth confirmation state for native login consistency.
+  // This ensures the auth user is allowed to sign in, not just the profile row.
+  const { data: updatedUser, error: authConfirmError } = await supabase.auth.admin.updateUserById(
+    verificationData.user_id,
+    {
+      email_confirm: true,
+      email_confirmed_at: new Date().toISOString(),
+    }
+  );
+
+  if (authConfirmError) {
+    console.error('Error updating Supabase auth confirmation state:', authConfirmError);
+    return NextResponse.redirect(new URL('/login?error=Failed to confirm email on auth account', request.url));
+  }
 
   // Redirect to login with success message
   return NextResponse.redirect(new URL('/login?message=Email verified successfully! You can now sign in.', request.url));

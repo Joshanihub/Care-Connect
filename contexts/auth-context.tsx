@@ -1,7 +1,7 @@
 'use client'
 
 import { createContext, useContext, useEffect, useState } from 'react'
-import { SessionPersistence } from '@/lib/session-persistence-server'
+import { SessionPersistence } from '@/lib/session-persistence'
 import { User } from '@supabase/supabase-js'
 import { Database } from '@/types/database'
 import { supabase } from '@/lib/supabase/client'
@@ -36,15 +36,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // Get initial session with timeout
     const getSession = async () => {
       try {
-        const session = await SessionPersistence.getSession()
+        const client = await supabase()
+        const { data: { session } } = await client.auth.getSession()
         setUser(session?.user ?? null)
-        
+
         if (session?.user) {
           // Optimistic: set loading to false immediately after getting session
           setLoading(false)
           await fetchProfile(session.user.id)
-          // Update last seen for remembered users
-          await SessionPersistence.updateLastSeen()
+          // Update last seen for remembered users (client-side storage)
+          SessionPersistence.updateLastSeen()
         } else {
           setLoading(false)
         }
@@ -64,23 +65,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     getSession()
 
-    // Listen for auth changes
-    const { data: { subscription } } = SessionPersistence.onAuthStateChange(async (event: any, session: any) => {
-      setUser(session?.user ?? null)
-      
-      if (session?.user) {
-        await fetchProfile(session.user.id)
-        // Update last seen for remembered users
-        await SessionPersistence.updateLastSeen()
-      } else {
-        setProfile(null)
-      }
-      setLoading(false)
-    })
+    // Listen for auth changes (client-side)
+    try {
+      const client = supabase()
+      const { data: { subscription } } = client.auth.onAuthStateChange(async (event: any, session: any) => {
+        setUser(session?.user ?? null)
+
+        if (session?.user) {
+          await fetchProfile(session.user.id)
+          // Update last seen for remembered users (client-side storage)
+          SessionPersistence.updateLastSeen()
+        } else {
+          setProfile(null)
+        }
+        setLoading(false)
+      })
+
+      // Replace the cleanup to unsubscribe from the subscription
+      ;(getSession as any).cleanup = () => subscription.unsubscribe()
+    } catch (err) {
+      console.error('Failed to subscribe to auth changes', err)
+    }
 
     return () => {
       clearTimeout(timeout)
-      subscription.unsubscribe()
+      // Unsubscribe if a cleanup was registered
+      try {
+        ;(getSession as any).cleanup?.()
+      } catch (e) {
+        /* ignore */
+      }
     }
   }, [loading])
 
@@ -90,7 +104,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!client) {
         throw new Error('Supabase client not available')
       }
-      
+
       const { data, error } = await client
         .from('profiles')
         .select('*, organizations(name, slug)')
@@ -117,29 +131,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signIn = async (email: string, password: string) => {
     try {
-      const result = await SessionPersistence.signInWithPassword(email, password)
+      const client = await supabase()
+      const { data, error } = await client.auth.signInWithPassword({ email, password })
 
-      // The result is the data object directly, which contains user, session, etc.
-      const user = result.user
-
-      // Save user info for session persistence
-      if (user) {
-        // Update user state immediately
-        setUser(user)
-        
-        // Fetch profile to save complete user info
-        const { data: profile } = await SessionPersistence.getUserProfile(user.id)
-        
-        setProfile(profile as Profile)
-        SessionPersistence.handleSuccessfulSignIn(user, profile)
-        
-        // Return success with user for redirect handling
-        return { data: result, user }
-      } else {
-        return { data: result }
+      if (error) {
+        const rawError = error as any
+        const rawMessage = rawError?.message || rawError?.error_description || rawError?.description || ''
+        const normalizedMessage = String(rawMessage).toLowerCase()
+        if (normalizedMessage.includes('email not confirmed') || normalizedMessage.includes('email not verified')) {
+          const verificationError = new Error(
+            'Your email address is not verified yet. Please check your inbox for the verification link or resend it from the login page.'
+          )
+          verificationError.name = 'EmailNotVerified'
+          throw verificationError
+        }
+        const authError = new Error(rawMessage || `Authentication failed (${rawError?.status || '400'})`)
+        authError.name = rawError?.name || 'AuthError'
+        throw authError
       }
+
+      const user = data.user
+
+      if (user) {
+        setUser(user)
+        // Fetch profile using client query
+        await fetchProfile(user.id)
+        // Persist remembered user locally
+        SessionPersistence.handleSuccessfulSignIn(user, profile)
+        return { data, user }
+      }
+
+      return { data }
     } catch (err: any) {
-      console.error('Error in signIn:', err)
+      if (err?.name !== 'EmailNotVerified') {
+        console.error('Error in signIn:', err)
+      }
       throw err
     }
   }
@@ -175,7 +201,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     console.log('AuthContext: signOut called')
-    
+
     try {
       // Sign out from Supabase
       const client = await supabase()
@@ -183,10 +209,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         console.error('Supabase client not available for sign out')
       } else {
         const { error } = await client.auth.signOut()
-        
+
         if (error) {
           console.error('AuthContext: Supabase signOut error:', error)
-          
+
           // Don't throw error for common Supabase issues that still clear session
           if (error.message?.includes('Bad Request') || error.status === 400) {
             console.warn('Ignoring Supabase 400 error - session still cleared')
@@ -200,16 +226,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch (error: any) {
       console.error('AuthContext: Unexpected signOut error:', error)
     }
-    
+
     // Handle session persistence
     SessionPersistence.handleSignOut()
-    
+
     // Always clear local state regardless of Supabase response
     console.log('AuthContext: Clearing local state')
     setUser(null)
     setProfile(null)
     setError(null)
-    
+
     console.log('AuthContext: Sign out completed')
   }
 

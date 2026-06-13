@@ -4,7 +4,7 @@ import Stripe from 'stripe'
 import { z } from 'zod'
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: '2026-04-22.dahlia',
+  apiVersion: '2026-05-27.dahlia',
 })
 
 const cancelSubscriptionSchema = z.object({
@@ -44,24 +44,27 @@ export async function POST(request: Request) {
       .eq('id', session.user.id)
       .single()
 
-    if (!profile?.organizations) {
+    const typedProfile = profile as any
+    const organization = Array.isArray(typedProfile?.organizations)
+      ? typedProfile.organizations[0]
+      : typedProfile?.organizations
+
+    if (!organization) {
       return NextResponse.json({ error: 'Organization not found' }, { status: 404 })
     }
-
-    const organization = profile.organizations
 
     if (!organization.stripe_subscription_id) {
       return NextResponse.json({ error: 'No active subscription found' }, { status: 400 })
     }
 
     // Retrieve subscription from Stripe
-    const subscription = await stripe.subscriptions.retrieve(organization.stripe_subscription_id)
+    const subscription = await stripe.subscriptions.retrieve(organization.stripe_subscription_id) as any
 
     if (subscription.status === 'canceled') {
       return NextResponse.json({ error: 'Subscription already canceled' }, { status: 400 })
     }
 
-    let canceledSubscription
+    let canceledSubscription: any
 
     if (validatedData.immediate) {
       // Cancel immediately
@@ -92,7 +95,7 @@ export async function POST(request: Request) {
           cancel_at_period_end: canceledSubscription.cancel_at_period_end,
         },
       })
-      .eq('id', profile.organization_id)
+      .eq('id', typedProfile.organization_id)
 
     return NextResponse.json({
       subscription: {

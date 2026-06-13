@@ -35,7 +35,7 @@ export default function ProfilePage() {
       
       const { data, error } = await supabase
         .from('profiles')
-        .select('first_name, last_name, email, phone, avatar_url')
+        .select('first_name, last_name, phone, avatar_url')
         .eq('id', user.id)
         .single()
 
@@ -45,7 +45,7 @@ export default function ProfilePage() {
           setFormData({
             first_name: data.first_name || '',
             last_name: data.last_name || '',
-            email: data.email || '',
+            email: user.email || '',
             phone: data.phone || '',
             avatar_url: data.avatar_url || ''
           })
@@ -181,13 +181,13 @@ export default function ProfilePage() {
                 </div>
                 <div className="space-y-2">
                   <Label>Date of Birth</Label>
-                  <Input type="date" defaultValue="1985-06-15" disabled={!isEditing} />
+                  <Input type="date" disabled={!isEditing} />
                 </div>
                 <div className="space-y-2">
                   <Label>Address</Label>
                   <textarea 
                     className="w-full border rounded-md p-2 min-h-[80px]" 
-                    defaultValue="123 Main St, City, State 12345"
+                    defaultValue=""
                     disabled={!isEditing}
                   />
                 </div>

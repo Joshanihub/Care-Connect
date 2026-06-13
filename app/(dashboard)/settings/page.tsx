@@ -81,7 +81,7 @@ export default function SettingsPage() {
         }
 
         if (data) {
-          setSettings(data)
+          setSettings(data as UserSettings)
         } else {
           // Create default settings for new user
           const { data: newSettings, error: insertError } = await supabase
@@ -94,7 +94,7 @@ export default function SettingsPage() {
             .single()
 
           if (insertError) throw insertError
-          setSettings(newSettings)
+          setSettings(newSettings as UserSettings)
         }
       } catch (error) {
         console.error('Failed to load settings:', error)

@@ -86,7 +86,7 @@ CREATE TABLE IF NOT EXISTS telemedicine_analytics (
 );
 
 -- Add new columns to appointments table if they don't exist
-ALTER TABLE appointments 
+ALTER TABLE appointments
 ADD COLUMN IF NOT EXISTS video_room_url TEXT,
 ADD COLUMN IF NOT EXISTS waiting_room_token TEXT,
 ADD COLUMN IF NOT EXISTS completed_at TIMESTAMP WITH TIME ZONE;
@@ -112,14 +112,14 @@ ALTER TABLE telemedicine_messages ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can view messages for their appointments" ON telemedicine_messages
   FOR SELECT USING (
     appointment_id IN (
-      SELECT id FROM appointments 
+      SELECT id FROM appointments
       WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
     )
   );
 CREATE POLICY "Users can insert messages for their appointments" ON telemedicine_messages
   FOR INSERT WITH CHECK (
     appointment_id IN (
-      SELECT id FROM appointments 
+      SELECT id FROM appointments
       WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
     ) AND sender_id = auth.uid()
   );
@@ -136,7 +136,7 @@ ALTER TABLE recording_consent_requests ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can view consent requests for their appointments" ON recording_consent_requests
   FOR SELECT USING (
     appointment_id IN (
-      SELECT id FROM appointments 
+      SELECT id FROM appointments
       WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
     )
   );
@@ -150,7 +150,24 @@ ALTER TABLE telemedicine_emergencies ENABLE ROW LEVEL SECURITY;
 CREATE POLICY "Users can view emergencies for their appointments" ON telemedicine_emergencies
   FOR SELECT USING (
     appointment_id IN (
-      SELECT id FROM appointments 
+      SELECT id FROM appointments
+      WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
+    )
+  );
+
+-- Emergency Notifications
+ALTER TABLE emergency_notifications ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users can view emergency notifications for their emergencies" ON emergency_notifications
+  FOR SELECT USING (
+    emergency_id IN (
+      SELECT id FROM telemedicine_emergencies
+      WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
+    )
+  );
+CREATE POLICY "Users can insert emergency notifications for their emergencies" ON emergency_notifications
+  FOR INSERT WITH CHECK (
+    emergency_id IN (
+      SELECT id FROM telemedicine_emergencies
       WHERE doctor_id = auth.uid() OR patient_id = auth.uid()
     )
   );

@@ -36,7 +36,7 @@ export default function HelpPage() {
 
         if (error) throw error
         
-        setFaqs(data || [])
+        setFaqs((data || []) as FAQ[])
       } catch (error) {
         console.error('Failed to load FAQs:', error)
         toast({ 

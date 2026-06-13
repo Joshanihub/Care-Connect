@@ -15,7 +15,14 @@ const REMEMBERED_USER_KEY = 'careconnect_remembered_user'
 const SESSION_TIMEOUT = 30 * 60 * 1000 // 30 minutes in milliseconds
 
 export class SessionPersistence {
-  private static supabase = createClient()
+  private static getClient() {
+    try {
+      return createClient()
+    } catch (err) {
+      // createClient throws on the server; return null so imports are safe during SSR
+      return null as any
+    }
+  }
 
   /**
    * Save user information for future sessions
@@ -48,11 +55,11 @@ export class SessionPersistence {
       if (!stored) return null
 
       const user: RememberedUser = JSON.parse(stored)
-      
+
       // Check if user was seen recently (within last 30 days)
       const lastSeen = new Date(user.lastSeen)
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
-      
+
       if (lastSeen < thirtyDaysAgo) {
         this.clearRememberedUser()
         return null
@@ -131,15 +138,18 @@ export class SessionPersistence {
    */
   static async attemptAutoSignIn(): Promise<{ success: boolean; needsPassword: boolean; user?: RememberedUser }> {
     const rememberedUser = this.getRememberedUser()
-    
+
     if (!rememberedUser || !this.shouldRememberUser()) {
       return { success: false, needsPassword: false }
     }
 
     try {
-      // Check if there's an active session
-      const { data: { session } } = await this.supabase.auth.getSession()
-      
+      // Check if there's an active session (only available on client)
+      const supabase = this.getClient()
+      if (!supabase) return { success: false, needsPassword: true, user: rememberedUser }
+
+      const { data: { session } } = await supabase.auth.getSession()
+
       if (session?.user?.email === rememberedUser.email) {
         // User is already signed in
         this.updateLastSeen()

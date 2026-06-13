@@ -6,73 +6,48 @@ const supabaseKey =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-export const createClient = async () => {
+export const createClient = () => {
   if (typeof window === 'undefined') {
-    console.error('Supabase client called on server side');
-    throw new Error('Supabase client should only be used on client side');
+    throw new Error('Supabase browser client should only be used on the client side');
   }
 
   if (!supabaseUrl || !supabaseKey) {
-    console.error('Supabase environment variables not loaded yet, retrying...');
-    // Return a dummy client that will be replaced
-    return null as any;
+    throw new Error('Supabase browser environment variables are not configured');
   }
 
-  const client = createBrowserClient<Database>(
-    supabaseUrl!,
-    supabaseKey!,
+  return createBrowserClient<Database>(
+    supabaseUrl,
+    supabaseKey,
     {
       auth: {
         persistSession: true,
         autoRefreshToken: true,
         detectSessionInUrl: true,
-        flowType: 'pkce'
+        flowType: 'pkce',
       },
       db: {
-        schema: 'public'
+        schema: 'public',
       },
       global: {
         headers: {
           'x-application-name': 'careconnect',
-          'x-connection-pool': 'persistent'
-        }
-      }
+          'x-connection-pool': 'persistent',
+        },
+      },
     }
   );
-
-  // Set up connection health check
-  try {
-    await client
-      .from('profiles')
-      .select('id')
-      .limit(1);
-    console.log('✅ Supabase connection established');
-  } catch (error: any) {
-    console.warn('⚠️ Supabase connection warning:', error?.message || 'Unknown error');
-  }
-
-  return client;
 };
 
-// Singleton instance for client-side usage
 let clientInstance: ReturnType<typeof createClient> | null = null;
 
-export const supabase = async () => {
+export const supabase = () => {
   if (!clientInstance) {
-    clientInstance = await createClient();
+    clientInstance = createClient();
   }
-  
+
   return clientInstance;
 };
 
-// Export additional functions for connection management
-export const ensureConnection = async () => {
-  const client = await supabase();
-  return client;
-};
+export const ensureConnection = () => supabase();
 
-export const setupRealtimeConnection = async () => {
-  const client = await supabase();
-  // Realtime setup logic can be added here if needed
-  return client;
-};
+export const setupRealtimeConnection = () => supabase();

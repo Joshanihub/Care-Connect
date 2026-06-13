@@ -27,7 +27,7 @@ export default function RegisterPage() {
   })
   const [registeredEmail, setRegisteredEmail] = useState<string | null>(null)
   const [isVerified, setIsVerified] = useState(false)
-  const { signUp, signIn, refreshProfile, profile } = useAuth()
+  const { signUp } = useAuth()
   const router = useRouter()
 
   const handleRegister = async (e: React.FormEvent) => {
@@ -52,30 +52,22 @@ export default function RegisterPage() {
         formData.lastName,
         formData.organizationName
       )
-      
+
       setRegisteredEmail(formData.email)
       toast({
         title: 'Account created!',
         description: 'Please check your email to verify your account.',
       })
-      
-      // Attempt to sign in silently so we have a session to check profile status
-      try {
-        await signIn(formData.email, formData.password)
-      } catch (e) {
-        // Sign in might fail if email confirmation is required by Supabase, 
-        // but we handle the "Pending" state regardless
-      }
     } catch (error: any) {
-      const isUserExists = error.message?.toLowerCase().includes('already registered') || 
+      const isUserExists = error.message?.toLowerCase().includes('already registered') ||
                            error.message?.toLowerCase().includes('already exists')
       const isRateLimit = error.message?.toLowerCase().includes('rate limit')
-      
+
       setError({
         message: error.message || 'Something went wrong during signup.',
         type: isUserExists ? 'user-exists' : isRateLimit ? 'rate-limit' : 'general'
       })
-      
+
       toast({
         title: 'Registration failed',
         description: error.message || 'Something went wrong during signup.',
@@ -87,17 +79,28 @@ export default function RegisterPage() {
   }
 
   const handleCheckStatus = async () => {
-    setLoading(true)
-    await refreshProfile()
-    if (profile?.is_verified) {
-      setIsVerified(true)
-      toast({ title: 'Verified!', description: 'Your account is now active.' })
-      const dashboardPath = profile.role === 'admin' ? '/admin' : profile.role === 'doctor' ? '/doctor' : '/patient'
-      router.push(dashboardPath)
-    } else {
-      toast({ title: 'Still pending', description: 'Please check your email and click the verification link.' })
+    if (!registeredEmail) {
+      toast({ title: 'Email missing', description: 'Please register first before checking verification status.', variant: 'destructive' })
+      return
     }
-    setLoading(false)
+
+    setLoading(true)
+    try {
+      const response = await fetch(`/api/auth/verification-status?email=${encodeURIComponent(registeredEmail)}`)
+      const data = await response.json()
+
+      if (response.ok && data.verified) {
+        setIsVerified(true)
+        toast({ title: 'Verified!', description: 'Your account is now active. Please log in.' })
+        router.push('/login')
+      } else {
+        toast({ title: 'Still pending', description: 'Please check your email and click the verification link.' })
+      }
+    } catch (err) {
+      toast({ title: 'Error', description: 'Unable to verify email status right now.', variant: 'destructive' })
+    } finally {
+      setLoading(false)
+    }
   }
 
   const handleResendVerification = async () => {
@@ -108,7 +111,7 @@ export default function RegisterPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: registeredEmail }),
       })
-      
+
       if (response.ok) {
         toast({ title: 'Email Sent', description: 'Check your inbox for a new verification link.' })
       } else {
@@ -157,12 +160,12 @@ export default function RegisterPage() {
           <ShieldAlert className="h-12 w-12" />
         </div>
         <h2 className="text-2xl font-bold mb-4">
-          {error.type === 'user-exists' ? 'Account Already Exists' : 
-           error.type === 'rate-limit' ? 'Too Many Attempts' : 
+          {error.type === 'user-exists' ? 'Account Already Exists' :
+           error.type === 'rate-limit' ? 'Too Many Attempts' :
            'Registration Failed'}
         </h2>
         <p className="text-muted-foreground mb-8">
-          {error.type === 'user-exists' 
+          {error.type === 'user-exists'
             ? "It looks like you already have an account with this email address. Try signing in instead."
             : error.type === 'rate-limit'
             ? "We've received too many requests from you in a short time. Please wait a few minutes and try again."
@@ -203,22 +206,22 @@ export default function RegisterPage() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="firstName">First Name</Label>
-              <Input 
-                id="firstName" 
-                placeholder="John" 
+              <Input
+                id="firstName"
+                placeholder="John"
                 value={formData.firstName}
                 onChange={(e) => setFormData({ ...formData, firstName: e.target.value })}
-                required 
+                required
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="lastName">Last Name</Label>
-              <Input 
-                id="lastName" 
-                placeholder="Doe" 
+              <Input
+                id="lastName"
+                placeholder="Doe"
                 value={formData.lastName}
                 onChange={(e) => setFormData({ ...formData, lastName: e.target.value })}
-                required 
+                required
               />
             </div>
           </div>
@@ -227,14 +230,14 @@ export default function RegisterPage() {
             <Label htmlFor="email">Email Address</Label>
             <div className="relative group">
               <Mail className="absolute left-3 top-3 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-              <Input 
-                id="email" 
-                type="email" 
-                placeholder="you@example.com" 
+              <Input
+                id="email"
+                type="email"
+                placeholder="you@example.com"
                 className="pl-10"
                 value={formData.email}
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                required 
+                required
               />
             </div>
           </div>
@@ -255,10 +258,10 @@ export default function RegisterPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="phone">Phone Number</Label>
-              <Input 
-                id="phone" 
-                type="tel" 
-                placeholder="+1..." 
+              <Input
+                id="phone"
+                type="tel"
+                placeholder="+1..."
                 value={formData.phone}
                 onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
               />
@@ -270,9 +273,9 @@ export default function RegisterPage() {
               <Label htmlFor="clinic">Organization Name</Label>
               <div className="relative group">
                 <Building className="absolute left-3 top-3 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
-                <Input 
-                  id="clinic" 
-                  placeholder="City Health Clinic" 
+                <Input
+                  id="clinic"
+                  placeholder="City Health Clinic"
                   className="pl-10"
                   value={formData.organizationName}
                   onChange={(e) => setFormData({ ...formData, organizationName: e.target.value })}
@@ -285,24 +288,24 @@ export default function RegisterPage() {
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="password">Password</Label>
-              <Input 
-                id="password" 
-                type="password" 
-                placeholder="••••••••" 
+              <Input
+                id="password"
+                type="password"
+                placeholder="••••••••"
                 value={formData.password}
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                required 
+                required
               />
             </div>
             <div className="space-y-2">
               <Label htmlFor="confirmPassword">Confirm</Label>
-              <Input 
-                id="confirmPassword" 
-                type="password" 
-                placeholder="••••••••" 
+              <Input
+                id="confirmPassword"
+                type="password"
+                placeholder="••••••••"
                 value={formData.confirmPassword}
                 onChange={(e) => setFormData({ ...formData, confirmPassword: e.target.value })}
-                required 
+                required
               />
             </div>
           </div>

@@ -61,9 +61,9 @@ export function useSubscription() {
 
       const subscription: OrganizationSubscription = {
         id: organization.id,
-        name: organization.name,
-        subscription_plan: organization.subscription_plan,
-        subscription_status: organization.subscription_status,
+        name: organization.name ?? 'Organization',
+        subscription_plan: organization.subscription_plan ?? 'free',
+        subscription_status: organization.subscription_status ?? 'inactive',
         limits: plan.limits,
       }
 

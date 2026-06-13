@@ -1,6 +1,7 @@
 import { createClient } from '@supabase/supabase-js'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { forbidden, hasOrgAccess, requireApiAuth } from '@/lib/api/auth'
 
 const appointmentSchema = z.object({
   patient_id: z.string().uuid(),
@@ -15,14 +16,13 @@ const appointmentSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
+    const auth = await requireApiAuth()
+    if (auth.response) return auth.response
+    const { supabase, profile, user } = auth.context
 
     const { searchParams } = new URL(request.url)
-    const patientId = searchParams.get('patient_id')
-    const doctorId = searchParams.get('doctor_id')
+    let patientId = searchParams.get('patient_id')
+    let doctorId = searchParams.get('doctor_id')
     const status = searchParams.get('status')
     const date = searchParams.get('date')
 
@@ -34,6 +34,14 @@ export async function GET(request: Request) {
         doctor:doctors(id, license_number, specializations),
         profiles:profiles(id, first_name, last_name, role)
       `)
+
+    if (profile.role === 'patient') {
+      patientId = user.id
+    } else if (profile.role === 'doctor') {
+      doctorId = user.id
+    } else if (profile.role !== 'superadmin') {
+      query = query.eq('organization_id', profile.organization_id)
+    }
 
     if (patientId) {
       query = query.eq('patient_id', patientId)
@@ -66,13 +74,36 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const auth = await requireApiAuth()
+    if (auth.response) return auth.response
+    const { supabase, profile, user } = auth.context
+
     const body = await request.json()
     const validatedData = appointmentSchema.parse(body)
 
-    const supabase = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    )
+    if (profile.role === 'patient' && validatedData.patient_id !== user.id) {
+      return forbidden('Patients can only book appointments for themselves')
+    }
+
+    if (profile.role === 'doctor' && validatedData.doctor_id !== user.id) {
+      return forbidden('Doctors can only create appointments assigned to themselves')
+    }
+
+    const { data: patient } = await supabase
+      .from('patients')
+      .select('id, organization_id')
+      .eq('id', validatedData.patient_id)
+      .single()
+
+    const { data: doctor } = await supabase
+      .from('doctors')
+      .select('id, organization_id')
+      .eq('id', validatedData.doctor_id)
+      .single()
+
+    if (!patient || !doctor || patient.organization_id !== doctor.organization_id || !hasOrgAccess(profile, patient.organization_id)) {
+      return forbidden('Appointment is outside your organization')
+    }
 
     // Generate queue number
     const { data: queueData } = await supabase
@@ -89,6 +120,7 @@ export async function POST(request: Request) {
       .from('appointments')
       .insert({
         ...validatedData,
+        organization_id: patient.organization_id,
         queue_number: nextQueueNumber,
         status: 'pending',
         payment_status: 'pending',

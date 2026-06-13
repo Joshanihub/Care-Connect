@@ -3,7 +3,7 @@
 
 -- Create or replace the view for user emails with security invoker
 CREATE OR REPLACE VIEW public.user_emails_view AS
-SELECT 
+SELECT
     u.id as user_id,
     u.email,
     u.email_confirmed_at,
@@ -20,8 +20,7 @@ SELECT
     o.id as organization_id
 FROM auth.users u
 LEFT JOIN public.profiles p ON u.id = p.id
-LEFT JOIN public.organizations o ON p.organization_id = o.id
-WITH SECURITY INVOKER;
+LEFT JOIN public.organizations o ON p.organization_id = o.id;
 
 -- Grant appropriate permissions to the view (no anon access for security)
 GRANT SELECT ON public.user_emails_view TO authenticated;

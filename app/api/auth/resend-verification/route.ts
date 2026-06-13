@@ -39,8 +39,37 @@ export async function POST(request: Request) {
       return successResponse
     }
 
-    if (profile.is_verified) {
+    const isAuthConfirmed = Boolean(authUser.email_confirmed_at || authUser.email_confirm)
+    const isDevEmailVerificationDisabled = process.env.DISABLE_EMAIL_VERIFICATION === 'true' ||
+      (!process.env.RESEND_FROM_EMAIL && process.env.NODE_ENV !== 'production')
+
+    if (profile.is_verified && isAuthConfirmed) {
       return NextResponse.json({ error: 'Email is already verified. Please log in.' }, { status: 400 })
+    }
+
+    if (isDevEmailVerificationDisabled) {
+      const { error: authConfirmError } = await supabase.auth.admin.updateUserById(
+        authUser.id,
+        {
+          email_confirm: true,
+          email_confirmed_at: new Date().toISOString(),
+        }
+      )
+
+      if (authConfirmError) {
+        throw authConfirmError
+      }
+
+      const { error: profileUpdateError } = await supabase
+        .from('profiles')
+        .update({ is_verified: true })
+        .eq('id', authUser.id)
+
+      if (profileUpdateError) {
+        throw profileUpdateError
+      }
+
+      return NextResponse.json({ message: 'Email sending is disabled in development. Your account has been auto-confirmed.' })
     }
 
     // 2. Delete any existing unexpired tokens to keep it clean (optional)
@@ -74,6 +103,9 @@ export async function POST(request: Request) {
     return successResponse
   } catch (error: any) {
     console.error('Resend verification error:', error)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    const message = typeof error?.message === 'string'
+      ? error.message
+      : 'Unable to resend verification email. Please try again later.'
+    return NextResponse.json({ error: message }, { status: 500 })
   }
 }

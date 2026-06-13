@@ -129,9 +129,27 @@ export async function POST(request: Request) {
         expires_at: expiresAt.toISOString(),
       });
 
+    const isDevEmailVerificationDisabled = process.env.DISABLE_EMAIL_VERIFICATION === 'true' ||
+      (!process.env.RESEND_FROM_EMAIL && process.env.NODE_ENV !== 'production')
+
     if (tokenError) {
       console.error('Error creating verification token:', tokenError);
       // We don't rollback the whole user for a token failure, but we log it
+    } else if (isDevEmailVerificationDisabled) {
+      console.warn('Email verification is disabled in development. Auto-confirming the new account.');
+      await supabase.auth.admin.updateUserById(authData.user.id, {
+        email_confirm: true,
+        email_confirmed_at: new Date().toISOString(),
+      })
+
+      const { error: autoConfirmProfileError } = await supabase
+        .from('profiles')
+        .update({ is_verified: true })
+        .eq('id', authData.user.id)
+
+      if (autoConfirmProfileError) {
+        console.error('Failed to auto-confirm profile in development:', autoConfirmProfileError)
+      }
     } else {
       // Send the custom verification email
       try {
