@@ -48,8 +48,7 @@
     "security:check": "node scripts/security-check.js",
     "security:generate-secrets": "node scripts/security-check.js --generate-secrets",
     "security:audit": "npm audit --audit-level=moderate",
-    "security:scan": "npm run security:check && npm run security:audit",
-    "postinstall": "if [ \"$NETLIFY\" != \"true\" ]; then npm rebuild; fi || true"
+    "security:scan": "npm run security:check && npm run security:audit"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.95.0",
